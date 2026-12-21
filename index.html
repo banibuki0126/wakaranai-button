@@ -106,7 +106,8 @@ let sr=null,want=false,partial='',lastEv=0,lastFin=null,alive=false,startAt=0,sr
 /* Safari（WebKit。iPhone/iPad は Chrome アプリも含む）と Chrome で音声認識の動きが違うため分ける。
    Chrome：聞き続けるモード（continuous）が安定しているので使う。区切りごとの開き直しで言葉が抜けるのを防ぐ。
    Safari：iPhone の実機の記録（2026年12月22日）では、聞き始めても文字が一度も返らず、こちらの「8秒結果なしなら開き直す」が
-   聞いている最中の認識を2回止めていた。原因は未確認。Safari でも聞き続けるモードを使い、こちらから止めて開き直すことはしない。 */
+   聞いている最中の認識を2回止めていた。原因は未確認。Safari では、聞いている最中の認識をこちらから止めない。
+   聞き続けるモードは、文字が出ていた頃の版と同じく Safari では使わない（一区切りずつ自然に終わったら開き直す）。 */
 const WEBKIT=/AppleWebKit/.test(navigator.userAgent)&&!/Chrome\/|Chromium|Edg\//.test(navigator.userAgent);
 /* 不具合を調べるための動作の記録：音声認識の開始・結果・エラー・終了を時刻つきで残す（最新600件） */
 function log(...a){try{(S.log||(S.log=[])).push(mmss(now())+'.'+String(now()%1000).padStart(3,'0')+' '+a.join(' '));if(S.log.length>600)S.log.shift()}catch(e){}}
@@ -117,7 +118,7 @@ function flush(){if(partial){onText(partial);partial=''}if(sr&&sr.full!=null)sr.
 function srStart(){
   if(!SR||!want)return;
   try{sr?.abort()}catch(e){}
-  const r=new SR();sr=r;r.lang='ja-JP';r.continuous=true;r.interimResults=true;r.n=++srN;r.got=false;alive=false;startAt=Date.now();
+  const r=new SR();sr=r;r.lang='ja-JP';r.continuous=!WEBKIT;r.interimResults=true;r.n=++srN;r.got=false;alive=false;startAt=Date.now();
   log('#'+r.n,'start呼び出し',WEBKIT?'Safari方式':'Chrome方式');
   r.onstart=()=>{lastEv=Date.now();alive=true;retried=false;log('#'+r.n,'onstart');setOn(true)};
   r.onaudiostart=()=>log('#'+r.n,'audiostart');
