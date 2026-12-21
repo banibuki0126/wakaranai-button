@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分からないボタン</title>
+<meta name="claude:search" content="診察中に患者が分からないところで大きなボタンを押し、診察の最後にその前後の会話の文字起こしを一覧で確認するアプリ。押した箇所ごとに聞き返したいことのメモと、聞いて分かったかどうかの印をつけられる。オレンジの大きな丸いボタンが中心の、やさしい配色の画面。">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icon.png">
+<meta name="theme-color" content="#e8590c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Zen+Maru+Gothic:wght@700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f3ec,#0f1d1c);--card:light-dark(#fff,#172a29);--ink:light-dark(#12302f,#e9f1ef);--sub:light-dark(#4d6664,#a9bebb);--line:light-dark(#dcd6c8,#2b4442);--teal:light-dark(#1f6f6a,#5fc3b9);--btn:#e8590c;--btn2:#c2470a;--hi:light-dark(#fff1c2,#4a3d12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 "BIZ UDPGothic",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Zen Maru Gothic","BIZ UDPGothic",sans-serif}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.15;margin:0 0 12px}
+h2{font-size:24px;margin:0 0 8px}
+main{max-width:900px;margin:0 auto;padding:20px 16px 48px}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px;border-radius:12px;border:2px solid var(--line);background:var(--card);padding:8px 16px}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.pri{background:var(--teal);border-color:var(--teal);color:light-dark(#fff,#0f1d1c);font-weight:700;font-size:19px;padding:12px 24px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.muted{color:var(--sub);font-size:15px}
+[hidden]{display:none!important}
+/* setup */
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:18px 0}
+.steps div{background:var(--card);border-radius:16px;padding:16px;border:1px solid var(--line)}
+.steps b{display:block;font-family:"Zen Maru Gothic",sans-serif;font-size:20px;color:var(--teal)}
+label.num{display:flex;gap:8px;align-items:center}
+input[type=number]{font:inherit;font-size:16px;width:5em;padding:8px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.warn{border-left:6px solid var(--btn);padding:12px 16px;background:var(--card);border-radius:0 12px 12px 0;margin:16px 0}
+/* live */
+#live{min-height:100dvh;display:flex;flex-direction:column}
+.top{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.status{display:flex;align-items:center;gap:8px;font-weight:700}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--sub)}
+.on .dot{background:#d62828;animation:p 1.4s infinite}
+@keyframes p{50%{opacity:.3}}
+.clock{font-size:28px;font-variant-numeric:tabular-nums;font-family:"Zen Maru Gothic",sans-serif}
+.stage{flex:1;display:grid;place-items:center;padding:16px 0}
+#hit{width:min(78vw,52dvh,440px);aspect-ratio:1;border-radius:50%;border:0;background:radial-gradient(circle at 35% 30%,#ff8a3d,var(--btn) 55%,var(--btn2));color:#fff;box-shadow:0 14px 0 #9c3707,0 24px 40px #0003;transition:transform .08s,box-shadow .08s;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;-webkit-tap-highlight-color:transparent;user-select:none}
+#hit .big{font-size:clamp(38px,9vw,64px);font-weight:900;line-height:1}
+#hit small{font-size:16px;opacity:.95}
+#hit:active,#hit.pressed{transform:translateY(10px);box-shadow:0 4px 0 #9c3707,0 10px 20px #0003}
+.count{font-size:20px;text-align:center;margin-top:18px;min-height:2em}
+.count b{font-size:34px;color:var(--btn)}
+#toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 20px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+#toast.show{opacity:1}
+.banner{background:var(--hi);border-radius:12px;padding:12px 16px;margin:10px 0}
+#liveText{font-size:15px;color:var(--sub);max-height:7.5em;overflow:auto;border-top:1px solid var(--line);padding-top:8px}
+/* review */
+.mark{margin:16px 0}
+.mh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+.mh .no{font-family:"Zen Maru Gothic",sans-serif;font-size:22px;font-weight:900;color:var(--btn)}
+.talk{font-size:18px;line-height:1.85;margin:10px 0;padding:12px 14px;border-radius:12px;background:var(--bg)}
+.talk .here{display:block;margin:6px 0;color:var(--btn);font-weight:700;font-size:15px}
+.talk .near{background:var(--hi);border-radius:4px}
+textarea{width:100%;font:inherit;font-size:16px;min-height:3.2em;padding:10px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.st button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:light-dark(#fff,#0f1d1c);font-weight:700}
+.st button.later[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:#fff}
+.summary{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.summary span{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 14px}
+details{margin-top:24px}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+#full p{margin:4px 0}
+#full time{color:var(--sub);font-size:14px;margin-right:8px;font-variant-numeric:tabular-nums}
+dialog{border:0;border-radius:16px;padding:20px;max-width:420px;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0008}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.ind{display:flex;gap:14px;flex-wrap:wrap}
+.play{background:var(--teal);border-color:var(--teal);color:light-dark(#fff,#0f1d1c);font-weight:700}
+.play[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:#fff}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px}
+.chk input{width:22px;height:22px}
+audio{width:100%;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<main id="setup">
+  <h1>分からないボタン</h1>
+  <p>診察中に「いまの、分からない」と思ったらボタンを押すだけ。診察の最後に、押したところの<b>録音を聞き直し</b>、文字になった会話も見ながら、その場で先生に聞き返せます。</p>
+  <div class="steps">
+    <div><b>1 押す</b>分からないところで、大きなボタンを押します。</div>
+    <div><b>2 聞き直す</b>押した前後の録音を再生し、文字も確認します。</div>
+    <div><b>3 聞き返す</b>聞きたいことをメモして、先生にもう一度聞きます。</div>
+  </div>
+  <div class="warn">
+    <b>始める前に先生に一言</b><br>「分からないところを後で確認したいので、録音してもいいですか」と了承をもらってください。
+  </div>
+  <div class="card">
+    <h2>設定</h2>
+    <div class="row">
+      <label class="num">押す <input id="before" type="number" min="5" max="180" step="5" value="30"> 秒前から</label>
+      <label class="num">押した <input id="after" type="number" min="0" max="60" step="5" value="10"> 秒後まで</label>
+    </div>
+    <label class="chk"><input type="checkbox" id="useSR" checked> 文字起こしも試す（iPad では途中で止まることがあります）</label>
+    <p id="engineNote" class="muted"></p>
+    <div class="row"><button id="startBtn" class="pri">診察を始める</button></div>
+  </div>
+</main>
+
+<main id="live" hidden>
+  <div class="top">
+    <div class="ind">
+      <div id="recSt" class="status"><span class="dot"></span><span id="recText">録音：準備中</span></div>
+      <div id="srSt" class="status"><span class="dot"></span><span id="srText">文字：なし</span></div>
+    </div>
+    <div class="clock" id="clock">00:00</div>
+  </div>
+  <div id="resume" class="banner" hidden><span id="resumeMsg"></span> <button id="resumeBtn">再開する</button></div>
+  <div class="stage">
+    <div>
+      <button id="hit" aria-label="分からない。押すとこの場所に印がつきます"><span class="big">分からない</span><small>押すと印がつきます</small></button>
+      <div class="count" id="count">分からないところで押してください</div>
+    </div>
+  </div>
+  <div class="row" style="justify-content:space-between">
+    <button id="undoBtn" hidden>最後の印を取り消す</button>
+    <button id="endBtn" class="pri">診察を終えて見直す</button>
+  </div>
+  <details><summary>文字になった言葉を表示（確認用）</summary><div id="liveText"></div></details>
+  <p class="muted">画面を消したり、ほかのアプリに切り替えたりすると録音が止まることがあります。診察中はこの画面のままにしてください。</p>
+</main>
+
+<main id="review" hidden>
+  <h1>分からなかったところ</h1>
+  <p>▶ で押したところの前後を聞き直せます。聞きたいことがあればメモして、先生に聞いてみましょう。</p>
+  <div class="summary" id="sum"></div>
+  <div id="marks"></div>
+  <div class="row" style="margin-top:20px">
+    <button id="copyBtn">一覧をコピー</button>
+    <button id="backBtn">診察画面に戻る</button>
+    <button id="newBtn">記録を消して新しく始める</button>
+  </div>
+  <details><summary>録音の全体と会話の全文</summary><div id="whole"></div><div id="full"></div></details>
+  <p class="muted">録音と記録はこの iPad のブラウザの中だけに残り、どこにも送られません（文字起こしをオンにした場合、音声認識のために Apple へ音声が送られることがあります）。共用の端末では最後に「記録を消して新しく始める」を押してください。</p>
+</main>
+
+<audio id="player" preload="auto" hidden></audio>
+<dialog id="dlg"><p id="dlgText"></p><div class="row" style="justify-content:flex-end"><button id="dlgNo">やめる</button><button id="dlgYes" class="pri">はい</button></div></dialog>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const KEY='wakaranai-ipad-v1';
+const blank=()=>({phase:'setup',before:30,after:10,useSR:true,t0:0,segs:[],marks:[],parts:[]});
+let S=blank();
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.phase)S=Object.assign(blank(),s)}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mmss=ms=>{const s=Math.max(0,Math.floor(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const now=()=>Date.now()-S.t0;
+let toastT;const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),1800)};
+const ask=msg=>new Promise(r=>{const d=$('dlg');$('dlgText').textContent=msg;d.showModal();$('dlgYes').onclick=()=>{d.close();r(true)};$('dlgNo').onclick=()=>{d.close();r(false)}});
+
+/* ---- 録音の保存先（IndexedDB。再読み込みされても録音が残るように） ---- */
+let dbP=null;
+const idb=()=>dbP||(dbP=new Promise((res,rej)=>{const r=indexedDB.open('wakaranai-audio',1);r.onupgradeneeded=()=>r.result.createObjectStore('c',{autoIncrement:true});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+const putChunk=async(part,blob)=>{try{const d=await idb();d.transaction('c','readwrite').objectStore('c').add({part,blob})}catch(e){}};
+const allChunks=async()=>{try{const d=await idb();return await new Promise((res,rej)=>{const q=d.transaction('c').objectStore('c').getAll();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}catch(e){return []}};
+const clearChunks=async()=>{try{const d=await idb();d.transaction('c','readwrite').objectStore('c').clear()}catch(e){}};
+
+/* ---- A: 録音 ---- */
+const canRec=!!(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder);
+let rec=null,stream=null,recOn=false;
+const pickMime=()=>['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(m=>MediaRecorder.isTypeSupported?.(m))||'';
+function setRec(on,msg){recOn=on;$('recSt').classList.toggle('on',on);$('recText').textContent=on?'録音中':('録音：'+(msg||'止まっています'));drawBanner()}
+function startRec(){
+  if(!canRec){setRec(false,'この端末では使えません');return Promise.resolve()}
+  return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(st=>{
+    stream=st;const mime=pickMime();
+    rec=mime?new MediaRecorder(st,{mimeType:mime}):new MediaRecorder(st);
+    const part={id:Date.now(),offset:now(),mime:rec.mimeType||mime||'audio/mp4'};S.parts.push(part);save();
+    rec.ondataavailable=e=>{if(e.data&&e.data.size)putChunk(part.id,e.data)};
+    rec.onstop=()=>{setRec(false);st.getTracks().forEach(t=>t.stop())};
+    rec.onerror=()=>setRec(false,'エラーで止まりました');
+    st.getAudioTracks()[0]?.addEventListener('ended',()=>setRec(false));
+    rec.start(2000);setRec(true);
+  }).catch(e=>{setRec(false,e.name==='NotAllowedError'?'マイクが許可されていません':'開始できませんでした');toast('録音を開始できませんでした')});
+}
+function stopRec(){return new Promise(r=>{if(!rec||rec.state==='inactive'){r();return}rec.addEventListener('stop',()=>setTimeout(r,300),{once:true});try{rec.requestData()}catch(e){}rec.stop()})}
+
+/* ---- B: Safari の音声認識（短く区切って再起動し続ける） ---- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let sr=null,srWant=false,srOn=false,lastEv=0,partial='',srDead='';
+function setSR(on){srOn=on;$('srSt').classList.toggle('on',on);$('srText').textContent=on?'文字：起こし中':(srDead?'文字：'+srDead:(srWant?'文字：再起動中':'文字：なし'));drawBanner()}
+function onText(t){t=t.trim();if(!t)return;S.segs.push({t:now(),text:t});save();drawLive()}
+function srStart(){
+  if(!SR||!srWant)return;
+  try{sr?.abort()}catch(e){}
+  const r=new SR();sr=r;r.lang='ja-JP';r.continuous=false;r.interimResults=true;
+  r.onstart=()=>{lastEv=Date.now();setSR(true)};
+  r.onresult=e=>{lastEv=Date.now();let p='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(x.isFinal)onText(x[0].transcript);else p=x[0].transcript}partial=p;drawLive()};
+  r.onerror=e=>{lastEv=Date.now();if(e.error==='not-allowed'||e.error==='service-not-allowed'){srWant=false;srDead='許可されていません'}else if(e.error==='audio-capture'){srWant=false;srDead='録音と同時に使えません'}};
+  r.onend=()=>{if(sr!==r)return;if(partial){onText(partial);partial=''}setSR(false);if(srWant)setTimeout(()=>{if(srWant&&sr===r)try{srStart()}catch(e){}},150)};
+  try{r.start();lastEv=Date.now()}catch(e){}
+}
+/* iOS では止まったまま返事が来なくなることがあるので、見張って作り直す */
+setInterval(()=>{if(srWant&&S.phase==='live'&&Date.now()-lastEv>12000){lastEv=Date.now();if(partial){onText(partial);partial=''}srStart()}},3000);
+
+/* ---- 画面を消さない ---- */
+let wl=null;
+const lockScreen=async()=>{try{wl=await navigator.wakeLock?.request('screen')}catch(e){}};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.phase==='live'){lockScreen();if(!recOn||(S.useSR&&!srOn))drawBanner()}});
+
+function drawBanner(){
+  const need=S.phase==='live'&&((canRec&&!recOn)||(S.useSR&&SR&&!srOn&&!srWant&&!srDead));
+  $('resume').hidden=!need;
+  $('resumeMsg').textContent=(canRec&&!recOn)?'録音が止まっています。':'文字起こしが止まっています。';
+}
+function begin(){ // ボタンを押した操作の中で呼ぶ（iPad はそうしないとマイクが使えない）
+  const p=(canRec&&!recOn)?startRec():Promise.resolve();
+  if(S.useSR&&SR&&!srDead){srWant=true;p.then(srStart)}
+  lockScreen();
+}
+
+$('engineNote').textContent=(canRec?'録音：使えます。':'録音：この端末・ブラウザでは使えません。')+(SR?' 文字起こし：使えます（不安定な場合があります）。':' 文字起こし：このブラウザでは使えません。')+(location.protocol!=='https:'&&location.hostname!=='localhost'?' ※ https のページでないとマイクが使えません。':'');
+
+/* ---- 画面の切り替え ---- */
+function show(p){S.phase=p;save();for(const id of['setup','live','review'])$(id).hidden=id!==p;if(p==='review')drawReview();if(p==='live'){drawLive();drawBanner()}window.scrollTo(0,0)}
+$('startBtn').onclick=async()=>{
+  if(S.parts.length||S.marks.length){if(!await ask('前回の記録が残っています。消して新しく始めますか？'))return}
+  await clearChunks();
+  S=blank();S.before=+$('before').value||30;S.after=+$('after').value||10;S.useSR=$('useSR').checked;S.t0=Date.now();srDead='';
+  show('live');begin();
+};
+$('resumeBtn').onclick=()=>{srDead='';begin()};
+$('hit').onclick=()=>{
+  S.marks.push({id:Date.now(),t:now(),memo:'',st:0,extra:0});save();
+  navigator.vibrate?.(60);const h=$('hit');h.classList.add('pressed');setTimeout(()=>h.classList.remove('pressed'),150);
+  toast(S.marks.length+'つ目の印をつけました');drawLive();
+};
+$('undoBtn').onclick=()=>{S.marks.pop();save();drawLive();toast('最後の印を取り消しました')};
+$('endBtn').onclick=async()=>{
+  $('endBtn').disabled=true;srWant=false;try{sr?.stop()}catch(e){}
+  await stopRec();if(partial){onText(partial);partial=''}
+  try{wl?.release()}catch(e){}
+  $('endBtn').disabled=false;setSR(false);show('review');
+};
+$('backBtn').onclick=()=>{show('live')};
+$('newBtn').onclick=async()=>{if(await ask('この診察の録音と記録をすべて消します。よろしいですか？')){player.pause();await clearChunks();urls.forEach(u=>URL.revokeObjectURL(u.url));urls=[];S=blank();save();show('setup')}};
+
+function drawLive(){
+  if(S.phase!=='live')return;
+  const n=S.marks.length;
+  $('count').innerHTML=n?'<b>'+n+'</b> か所に印がついています':'分からないところで押してください';
+  $('undoBtn').hidden=!n;
+  $('liveText').innerHTML=S.segs.slice(-12).map(s=>esc(s.text)).join(' ')+(partial?' <i>'+esc(partial)+'</i>':'');
+}
+setInterval(()=>{if(S.phase==='live')$('clock').textContent=mmss(now())},500);
+
+/* ---- 再生 ---- */
+const player=$('player');let urls=[],playing=null,stopAt=0;
+async function loadAudio(){
+  if(urls.length)return urls;
+  const ch=await allChunks();
+  urls=S.parts.map(p=>{const bl=ch.filter(c=>c.part===p.id).map(c=>c.blob);return bl.length?{...p,url:URL.createObjectURL(new Blob(bl,{type:p.mime})),size:bl.reduce((a,b)=>a+b.size,0)}:null}).filter(Boolean);
+  return urls;
+}
+const seekable=a=>new Promise(r=>{ // Chrome の webm は長さ不明のことがあるため、一度末尾まで飛ばして長さを確定させる
+  const go=()=>{if(a.duration===Infinity||isNaN(a.duration)){a.currentTime=1e7;a.addEventListener('durationchange',()=>{a.currentTime=0;r()},{once:true});setTimeout(r,1500)}else r()};
+  if(a.readyState>=1)go();else a.addEventListener('loadedmetadata',go,{once:true});
+});
+async function playMark(i,btn){
+  if(playing===i){player.pause();return}
+  const m=S.marks[i],u=await loadAudio();
+  const from=m.t-(S.before+m.extra)*1000,to=m.t+S.after*1000;
+  const part=[...u].reverse().find(p=>p.offset<=m.t)||u[0];
+  if(!part){toast('この部分の録音がありません');return}
+  if(player.dataset.src!==part.url){player.src=part.url;player.dataset.src=part.url;player.load();await seekable(player)}
+  player.currentTime=Math.max(0,(from-part.offset)/1000);stopAt=(to-part.offset)/1000;
+  playing=i;drawPlay();
+  try{await player.play()}catch(e){playing=null;drawPlay();toast('再生できませんでした')}
+}
+player.addEventListener('timeupdate',()=>{if(playing!==null&&player.currentTime>=stopAt)player.pause()});
+player.addEventListener('pause',()=>{playing=null;drawPlay()});
+player.addEventListener('ended',()=>{playing=null;drawPlay()});
+function drawPlay(){document.querySelectorAll('[data-a=play]').forEach(b=>{const on=+b.closest('[data-i]').dataset.i===playing;b.setAttribute('aria-pressed',on);b.textContent=on?'■ 止める':'▶ この部分を聞く'})}
+
+/* ---- 見直し ---- */
+const STS=['未確認','聞いて分かった','あとで調べる'];
+const excerpt=m=>{const from=m.t-(S.before+m.extra)*1000,to=m.t+S.after*1000;return S.segs.filter(s=>s.t>=from&&s.t<=to+4000)};
+async function drawReview(){
+  const c=[0,0,0];S.marks.forEach(m=>c[m.st]++);
+  $('sum').innerHTML=`<span>印 ${S.marks.length} か所</span><span>聞いて分かった ${c[1]}</span><span>あとで調べる ${c[2]}</span><span>未確認 ${c[0]}</span>`;
+  const u=await loadAudio();const hasA=u.length>0;
+  if(!S.marks.length)$('marks').innerHTML='<div class="card">印はついていません。分からないところがなかったなら、それで大丈夫です。</div>';
+  else $('marks').innerHTML=S.marks.map((m,i)=>{
+    const segs=excerpt(m);let talk='';
+    if(!segs.length)talk=`<span class="muted">${S.segs.length?'この前後に文字になった発言はありません。':'文字起こしはありません。'}${hasA?'録音を聞いて確認してください。':''}</span>`;
+    else{const pre=segs.filter(s=>s.t<=m.t),post=segs.filter(s=>s.t>m.t);
+      talk=pre.map((s,j)=>`<span class="${j===pre.length-1?'near':''}">${esc(s.text)}</span>`).join(' ')+'<span class="here">▼ ここで押しました（'+mmss(m.t)+'）</span>'+post.map(s=>esc(s.text)).join(' ')}
+    return `<article class="card mark" data-i="${i}">
+      <div class="mh"><span class="no">${i+1}つ目</span><span class="muted">診察開始から ${mmss(m.t)}</span></div>
+      <div class="row">${hasA?'<button data-a="play" class="play" aria-pressed="false">▶ この部分を聞く</button>':''}<button data-a="more">もっと前から（＋30秒）</button><span class="muted">${mmss(m.t-(S.before+m.extra)*1000)}〜${mmss(m.t+S.after*1000)}</span></div>
+      <div class="talk">${talk}</div>
+      <p style="margin:12px 0 4px"><label for="memo${m.id}"><b>先生に聞きたいこと</b></label></p>
+      <textarea id="memo${m.id}" data-a="memo" placeholder="例：この薬はいつまで飲むのですか？">${esc(m.memo)}</textarea>
+      <div class="row st" style="margin-top:10px">${STS.map((s,k)=>`<button data-a="st" data-k="${k}" class="${k===2?'later':''}" aria-pressed="${m.st===k}">${s}</button>`).join('')}</div>
+    </article>`}).join('');
+  const ext=t=>/mp4|m4a|aac/.test(t)?'m4a':'webm';
+  $('whole').innerHTML=hasA?u.map((p,k)=>`<p>録音${u.length>1?k+1:''}（${mmss(p.offset)}から、${(p.size/1048576).toFixed(1)}MB）<audio controls src="${p.url}"></audio><a href="${p.url}" download="shinsatsu-${k+1}.${ext(p.mime)}">録音をファイルに保存</a></p>`).join(''):'<p class="muted">録音はありません。</p>';
+  $('full').innerHTML=S.segs.length?S.segs.map(s=>`<p><time>${mmss(s.t)}</time>${esc(s.text)}</p>`).join(''):'<p class="muted">文字起こしはありません。</p>';
+  drawPlay();
+}
+$('marks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.closest('[data-i]').dataset.i,m=S.marks[i];
+  if(b.dataset.a==='play')playMark(i,b);
+  if(b.dataset.a==='more'){m.extra+=30;save();drawReview()}
+  if(b.dataset.a==='st'){m.st=+b.dataset.k;save();drawReview()}});
+$('marks').addEventListener('input',e=>{if(e.target.dataset.a==='memo'){S.marks[+e.target.closest('[data-i]').dataset.i].memo=e.target.value;save()}});
+
+const asText=()=>S.marks.map((m,i)=>`【${i+1}つ目】${mmss(m.t)}\n会話：${excerpt(m).map(s=>s.text).join(' ')||'（なし）'}\n聞きたいこと：${m.memo||'（なし）'}\n状態：${STS[m.st]}`).join('\n\n');
+$('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(asText());toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
+
+/* ---- 起動 ---- */
+$('before').value=S.before;$('after').value=S.after;$('useSR').checked=S.useSR;
+show(S.phase);
+if(S.phase==='live'){setRec(false);setSR(false);drawBanner()}
+}
+</script>
+</body>
+</html>
