@@ -90,7 +90,12 @@ function srStart(){
   try{sr?.abort()}catch(e){}
   const r=new SR();sr=r;r.lang='ja-JP';r.continuous=false;r.interimResults=true;
   r.onstart=()=>{lastEv=Date.now();setOn(true)};
-  r.onresult=e=>{lastEv=Date.now();let p='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(x.isFinal)onText(x[0].transcript);else p=x[0].transcript}partial=p};
+  /* 結果が複数のかたまりに分かれて届く端末があるため、最初のかたまりから全部つなげる
+     （以前は最後のかたまりしか残さず、それより前の言葉が消えていた）。
+     確定した分は r.cut 文字目まで記録済みとし、同じ言葉を二重に記録しない */
+  r.cut=0;
+  r.onresult=e=>{lastEv=Date.now();let full='',fin=true;for(let i=0;i<e.results.length;i++){full+=e.results[i][0].transcript;if(!e.results[i].isFinal)fin=false}
+    const rest=full.slice(r.cut);if(fin){if(rest.trim())onText(rest);r.cut=full.length;partial=''}else partial=rest};
   r.onerror=e=>{lastEv=Date.now();if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;setOn(false,'マイクが許可されていません')}};
   r.onend=()=>{if(sr!==r)return;if(partial){onText(partial);partial=''}if(want)setTimeout(()=>{if(want&&sr===r)srStart()},150);else setOn(false)};
   try{r.start();lastEv=Date.now()}catch(e){}
@@ -143,13 +148,18 @@ function locate(m,ss){
   const prev=ss.filter(x=>x.si<m.seg).pop()||ss.find(x=>x.si===m.seg);
   return prev?{s:prev,w:null}:null;
 }
+const AROUND=25; // カードに出す、印の言葉の前後の文字数（仮の値）
 function drawResult(){
   const ss=sentences(),hits=new Set();
   $('marks').innerHTML=!S.marks.length?'<div class="card">印はついていません。</div>':S.marks.map((m,i)=>{
     const L=locate(m,ss);
     if(!L)return `<div class="card"><small>${i+1}つ目（${mmss(m.t)}）</small><p style="font-weight:400;font-size:17px;color:var(--sub)">押したあたりは文字になっていません</p></div>`;
-    hits.add(L.s);const T=L.s.text,w=L.w;
-    const html=w?esc(T.slice(0,w.a))+'<mark>'+esc(T.slice(w.a,w.b))+'</mark>'+esc(T.slice(w.b)):esc(T);
+    hits.add(L.s);const w=L.w,G=S.segs[L.s.si].text,base=Math.max(0,G.indexOf(L.s.text,L.s.from));
+    /* カードには、かたまり全体ではなく、印の言葉の前後 AROUND 文字だけを出す。印がないときは文の終わりから AROUND*2 文字 */
+    let a,b,html;
+    if(w){const wa=base+w.a,wb=base+w.b;a=Math.max(0,wa-AROUND);b=Math.min(G.length,wb+AROUND);html=esc(G.slice(a,wa))+'<mark>'+esc(G.slice(wa,wb))+'</mark>'+esc(G.slice(wb,b))}
+    else{b=base+L.s.text.length;a=Math.max(0,b-AROUND*2);html=esc(G.slice(a,b))}
+    html=(a>0?'…':'')+html.trim()+(b<G.length?'…':'');
     return `<div class="card"><small>${i+1}つ目（${mmss(m.t)}）</small><p>「${html}」</p></div>`}).join('');
   $('all').innerHTML=S.segs.length?S.segs.map((g,si)=>`<p><time>${mmss(g.t)}</time>${ss.filter(x=>x.si===si).map(x=>hits.has(x)?`<span class="hit">${esc(x.text)}</span>`:esc(x.text)).join('')}</p>`).join(''):'<p style="color:var(--sub)">文字起こしはありません。</p>';
 }
