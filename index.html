@@ -63,6 +63,11 @@ input[type=number]{font:inherit;font-size:16px;width:5em;padding:8px;border-radi
 .focus small{display:block;font-weight:700;color:var(--btn);font-size:15px}
 .focus .sent{font-size:clamp(20px,3.4vw,26px);line-height:1.6;font-weight:700;margin:6px 0 10px}
 .focus .row button{font-size:15px}
+.sent mark{background:linear-gradient(transparent 45%,#ffb347 45%);color:inherit;padding:0 2px;border-radius:2px}
+.sent [data-w]{cursor:pointer;border-radius:4px}
+.sent [data-w]:hover{outline:2px dashed var(--btn)}
+.sent [data-w]:focus-visible{outline:3px solid var(--teal)}
+.word{display:inline-block;margin-top:4px;font-size:15px;color:var(--sub)}
 button:disabled{opacity:.4;cursor:default}
 textarea{width:100%;font:inherit;font-size:16px;min-height:3.2em;padding:10px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
 .st button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:light-dark(#fff,#0f1d1c);font-weight:700}
@@ -195,7 +200,8 @@ function stopRec(){return new Promise(r=>{if(!rec||rec.state==='inactive'){r();r
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let sr=null,srWant=false,srOn=false,lastEv=0,partial='',srDead='';
 function setSR(on){srOn=on;$('srSt').classList.toggle('on',on);$('srText').textContent=on?'文字：起こし中':(srDead?'文字：'+srDead:(srWant?'文字：再起動中':'文字：なし'));drawBanner()}
-function onText(t){t=t.trim();if(!t)return;S.segs.push({t:now(),text:t});save();drawLive()}
+let lastFin=null;
+function onText(t){t=t.trim();if(!t)return;S.segs.push({t:now(),text:t});lastFin={t:now(),seg:S.segs.length-1};save();drawLive()}
 function srStart(){
   if(!SR||!srWant)return;
   try{sr?.abort()}catch(e){}
@@ -237,7 +243,10 @@ $('startBtn').onclick=async()=>{
 };
 $('resumeBtn').onclick=()=>{srDead='';begin()};
 $('hit').onclick=()=>{
-  S.marks.push({id:Date.now(),t:now(),memo:'',st:0,extra:0,seg:S.segs.length,partial:partial||'',shift:0});save();
+  /* 押した瞬間に話の途中ならその途中までの文字、話し終わった直後（4秒以内）ならその区切り全体を記録しておく */
+  let seg=S.segs.length,ptxt=partial||'';
+  if(!ptxt&&lastFin&&now()-lastFin.t<4000){seg=lastFin.seg;ptxt=S.segs[seg].text}
+  S.marks.push({id:Date.now(),t:now(),memo:'',st:0,extra:0,seg,partial:ptxt,shift:0});save();
   navigator.vibrate?.(60);const h=$('hit');h.classList.add('pressed');setTimeout(()=>h.classList.remove('pressed'),150);
   toast(S.marks.length+'つ目の印をつけました');drawLive();
 };
@@ -299,14 +308,36 @@ function sentences(){
 /* 押したときに話されていた一文を推定する
    ・押した瞬間に話の途中だった → 押した後に確定した区切りの中で、押した時点までに話されていた位置の文
    ・話の切れ目だった → 押す直前に確定した区切りの最後の文 */
+/* 押した時点の文字（途中経過）が、確定した文のどこまでにあたるかを探す */
+function posIn(F,P){
+  if(!P)return -1;
+  for(const n of[8,5,3,2]){if(P.length<n)continue;const k=F.indexOf(P.slice(-n),Math.max(0,P.length-n-15));if(k>=0)return k+n}
+  return Math.min(P.length,F.length);
+}
 function targetIdx(m,ss){
   if(!ss.length)return -1;
   let base=-1;
   if(m.seg==null){for(let k=ss.length-1;k>=0;k--)if(ss[k].t<=m.t+3000){base=k;break}}
-  else if(m.partial&&S.segs[m.seg]){const pos=m.partial.length;const c=ss.filter(x=>x.si===m.seg);const hit=c.find(x=>pos>=x.from&&pos<=x.to)||c[c.length-1];base=ss.indexOf(hit)}
+  else if(m.partial&&S.segs[m.seg]){const pos=posIn(S.segs[m.seg].text,m.partial);const c=ss.filter(x=>x.si===m.seg);const hit=c.find(x=>pos>x.from&&pos<=x.to)||c[c.length-1];base=ss.indexOf(hit)}
   else{for(let k=ss.length-1;k>=0;k--)if(ss[k].si<m.seg){base=k;break}if(base<0&&S.segs[m.seg])base=ss.findIndex(x=>x.si===m.seg)}
   if(base<0)return -1;
   return Math.max(0,Math.min(ss.length-1,base+(m.shift||0)));
+}
+/* 文を「言葉のかたまり」に分ける：ひらがな・句読点以外が続くところ（R-CHOP療法、AMR、経過観察 など）を1つの言葉とみなす */
+const words=T=>[...T.matchAll(/[^ぁ-ゖゝゞ、。，．,.!?！？「」『』（）()\s]+/g)].map(x=>({a:x.index,b:x.index+x[0].length}));
+/* 押したときに話されていた言葉を選ぶ：押した位置を含む言葉。なければ直前の2文字以上の言葉 */
+function autoWord(m,sent){
+  if(!m.partial||(m.shift||0)!==0||!S.segs[m.seg]||sent.si!==m.seg)return null;
+  const q=posIn(S.segs[m.seg].text,m.partial)-sent.from,W=words(sent.text);
+  const inside=W.find(w=>w.a<q&&q<=w.b);if(inside&&inside.b-inside.a>=2)return inside;
+  const before=W.filter(w=>w.b<=q&&w.b-w.a>=2).pop();if(before)return before;
+  return inside||W.filter(w=>w.b<=q).pop()||null;
+}
+function markOf(m,sent){if(m.mk&&m.mk.s===sent.text)return m.mk.a<0?null:m.mk;return autoWord(m,sent)}
+function sentHTML(m,sent){
+  const mk=markOf(m,sent),T=sent.text;let out='',p=0;
+  for(const w of words(T)){out+=esc(T.slice(p,w.a));const on=mk&&w.a===mk.a&&w.b===mk.b;out+=`<span data-w="${w.a},${w.b}" tabindex="0" role="button" aria-pressed="${!!on}">${on?'<mark>':''}${esc(T.slice(w.a,w.b))}${on?'</mark>':''}</span>`;p=w.b}
+  return out+esc(T.slice(p));
 }
 async function drawReview(){
   const c=[0,0,0];S.marks.forEach(m=>c[m.st]++);
@@ -317,7 +348,8 @@ async function drawReview(){
     const ti=targetIdx(m,ss);let focus='',talk='';
     if(ti<0)focus=`<div class="focus"><small>分からなかった一文</small><p class="muted" style="margin:4px 0">${S.segs.length?'押したあたりは文字になっていません。':'文字起こしはありません。'}${hasA?'下の ▶ で録音を聞いて確認してください。':''}</p></div>`;
     else{
-      focus=`<div class="focus"><small>分からなかった一文${m.shift?'（ずらしました）':''}</small><p class="sent">「${esc(ss[ti].text)}」</p>
+      focus=`<div class="focus"><small>分からなかった一文${m.shift?'（ずらしました）':''}</small><p class="sent">「${sentHTML(m,ss[ti])}」</p>
+        <span class="word">${(()=>{const k=markOf(m,ss[ti]);return k?'印の言葉：<b>'+esc(ss[ti].text.slice(k.a,k.b))+'</b>　（ずれていたら分からなかった言葉をタップ）':'分からなかった言葉をタップすると印が引けます'})()}</span>
         <div class="row"><button data-a="prev" ${ti===0?'disabled':''}>← 1つ前の文</button><button data-a="next" ${ti===ss.length-1?'disabled':''}>1つ後の文 →</button></div></div>`;
       const lo=Math.max(0,ti-3),hi=Math.min(ss.length,ti+3);
       talk=ss.slice(lo,hi).map((x,k)=>`<span class="${lo+k===ti?'near':''}">${esc(x.text)}</span>`).join(' ');
@@ -336,7 +368,9 @@ async function drawReview(){
   $('full').innerHTML=S.segs.length?S.segs.map(s=>`<p><time>${mmss(s.t)}</time>${esc(s.text)}</p>`).join(''):'<p class="muted">文字起こしはありません。</p>';
   drawPlay();
 }
-$('marks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.closest('[data-i]').dataset.i,m=S.marks[i];
+const pickWord=el=>{const i=+el.closest('[data-i]').dataset.i,m=S.marks[i],ss=sentences(),ti=targetIdx(m,ss);if(ti<0)return;const [a,b]=el.dataset.w.split(',').map(Number);const cur=markOf(m,ss[ti]);m.mk=(cur&&cur.a===a&&cur.b===b)?{s:ss[ti].text,a:-1,b:-1}:{s:ss[ti].text,a,b};save();drawReview()};
+$('marks').addEventListener('keydown',e=>{const w=e.target.closest('[data-w]');if(w&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pickWord(w)}});
+$('marks').addEventListener('click',e=>{const w=e.target.closest('[data-w]');if(w){pickWord(w);return}const b=e.target.closest('button');if(!b)return;const i=+b.closest('[data-i]').dataset.i,m=S.marks[i];
   if(b.dataset.a==='play')playMark(i,b);
   if(b.dataset.a==='more'){m.extra+=30;save();drawReview()}
   if(b.dataset.a==='prev'){m.shift=(m.shift||0)-1;save();drawReview()}
@@ -344,7 +378,7 @@ $('marks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
   if(b.dataset.a==='st'){m.st=+b.dataset.k;save();drawReview()}});
 $('marks').addEventListener('input',e=>{if(e.target.dataset.a==='memo'){S.marks[+e.target.closest('[data-i]').dataset.i].memo=e.target.value;save()}});
 
-const asText=()=>{const ss=sentences();return S.marks.map((m,i)=>{const ti=targetIdx(m,ss);return `【${i+1}つ目】${mmss(m.t)}\n分からなかった一文：${ti<0?'（文字なし）':ss[ti].text}\n聞きたいこと：${m.memo||'（なし）'}\n状態：${STS[m.st]}`}).join('\n\n')};
+const asText=()=>{const ss=sentences();return S.marks.map((m,i)=>{const ti=targetIdx(m,ss);return `【${i+1}つ目】${mmss(m.t)}\n分からなかった一文：${ti<0?'（文字なし）':(()=>{const k=markOf(m,ss[ti]),T=ss[ti].text;return k?T.slice(0,k.a)+'【'+T.slice(k.a,k.b)+'】'+T.slice(k.b):T})()}\n聞きたいこと：${m.memo||'（なし）'}\n状態：${STS[m.st]}`}).join('\n\n')};
 $('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(asText());toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
 
 /* ---- 起動 ---- */
