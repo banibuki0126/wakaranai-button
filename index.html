@@ -87,35 +87,43 @@ let tt;const toast=m=>{$('toast').textContent=m;$('toast').classList.add('show')
 
 /* ---- 文字起こし（ブラウザの音声認識。iPad では途中で止まるため、短く区切って再起動し続ける） ---- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let sr=null,want=false,partial='',lastEv=0,lastFin=null,alive=false,startAt=0,srN=0;
+let sr=null,want=false,partial='',lastEv=0,lastFin=null,alive=false,startAt=0,srN=0,lastRes=0,retried=false;
+/* Safari（WebKit。iPhone/iPad は Chrome アプリも含む）と Chrome で音声認識の動きが違うため分ける。
+   Chrome：聞き続けるモード（continuous）が安定しているので使う。区切りごとの開き直しで言葉が抜けるのを防ぐ。
+   Safari：聞き続けるモードは止まるという報告があるため、一区切りずつ開き直す。 */
+const WEBKIT=/AppleWebKit/.test(navigator.userAgent)&&!/Chrome\/|Chromium|Edg\//.test(navigator.userAgent);
 /* 不具合を調べるための動作の記録：音声認識の開始・結果・エラー・終了を時刻つきで残す（最新600件） */
 function log(...a){try{(S.log||(S.log=[])).push(mmss(now())+'.'+String(now()%1000).padStart(3,'0')+' '+a.join(' '));if(S.log.length>600)S.log.shift()}catch(e){}}
 function setOn(on,msg){$('status').classList.toggle('on',on);$('stText').textContent=msg||(on?'文字にしています':'止まっています')}
 function onText(t){t=t.trim();if(!t)return;S.segs.push({t:now(),text:t});lastFin={t:now(),seg:S.segs.length-1};save()}
+/* 途中の文字を記録する。同じ認識からあとで同じ文字が確定して届いても二重にならないよう、ここまでを記録済みにする */
+function flush(){if(partial){onText(partial);partial=''}if(sr&&sr.full!=null)sr.cut=sr.full.length}
 function srStart(){
   if(!SR||!want)return;
   try{sr?.abort()}catch(e){}
-  const r=new SR();sr=r;r.lang='ja-JP';r.continuous=false;r.interimResults=true;r.n=++srN;alive=false;startAt=Date.now();
-  log('#'+r.n,'start呼び出し');
-  r.onstart=()=>{lastEv=Date.now();alive=true;log('#'+r.n,'onstart');setOn(true)};
+  const r=new SR();sr=r;r.lang='ja-JP';r.continuous=!WEBKIT;r.interimResults=true;r.n=++srN;alive=false;startAt=Date.now();
+  log('#'+r.n,'start呼び出し',WEBKIT?'Safari方式':'Chrome方式');
+  r.onstart=()=>{lastEv=Date.now();alive=true;retried=false;log('#'+r.n,'onstart');setOn(true)};
   r.onaudiostart=()=>log('#'+r.n,'audiostart');
   r.onspeechend=()=>log('#'+r.n,'speechend');
   /* 結果が複数のかたまりに分かれて届く端末があるため、最初のかたまりから全部つなげる
      （以前は最後のかたまりしか残さず、それより前の言葉が消えていた）。
      確定した分は r.cut 文字目まで記録済みとし、同じ言葉を二重に記録しない */
   r.cut=0;
-  r.onresult=e=>{lastEv=Date.now();let full='',fin=true;for(let i=0;i<e.results.length;i++){full+=e.results[i][0].transcript;if(!e.results[i].isFinal)fin=false}
+  r.onresult=e=>{if(sr!==r){log('#'+r.n,'古い認識の結果を無視');return}lastEv=lastRes=Date.now();let full='',fin=true;for(let i=0;i<e.results.length;i++){full+=e.results[i][0].transcript;if(!e.results[i].isFinal)fin=false}
     const rest=full.slice(r.cut);
     log('#'+r.n,'result','idx='+e.resultIndex,'件数='+e.results.length,'確定='+[...e.results].map(x=>x.isFinal?1:0).join(''),'長さ='+full.length,'cut='+r.cut,'末尾='+JSON.stringify(full.slice(-12)));
-    if(fin){if(rest.trim())onText(rest);r.cut=full.length;partial=''}else partial=rest};
+    r.full=full;if(fin){if(rest.trim())onText(rest);r.cut=full.length;partial=''}else partial=rest};
   r.onerror=e=>{lastEv=Date.now();log('#'+r.n,'error',e.error,e.message||'');if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;setOn(false,'マイクが許可されていません')}};
-  r.onend=()=>{log('#'+r.n,'onend',sr===r?'':'(古い)');if(sr!==r)return;alive=false;if(partial){onText(partial);partial=''}if(want)setTimeout(()=>{if(want&&sr===r)srStart()},150);else setOn(false)};
+  r.onend=()=>{log('#'+r.n,'onend',sr===r?'':'(古い)');if(sr!==r)return;alive=false;flush();if(want)setTimeout(()=>{if(want&&sr===r)srStart()},150);else setOn(false)};
   try{r.start();lastEv=Date.now()}catch(e){log('#'+r.n,'start失敗',e.name,e.message)}
 }
-setInterval(()=>{if(want&&Date.now()-lastEv>12000){log('反応なし12秒→作り直し');lastEv=Date.now();if(partial){onText(partial);partial=''}srStart()}},3000);
+setInterval(()=>{if(want&&Date.now()-lastEv>12000){log('反応なし12秒→作り直し');lastEv=Date.now();flush();srStart()}},3000);
+/* 開き直して3秒たっても聞き始めないときは、4秒おいてもう1回だけ開き直す（Safari ですぐの開き直しが効かず、数秒待つと効いたという報告あり・未確認） */
+setInterval(()=>{if(want&&!alive&&!retried&&Date.now()-startAt>3000){retried=true;log('聞き始めない→4秒後にもう1回');setTimeout(()=>{if(want&&!alive)srStart()},4000)}},1000);
 /* 開き直しても3秒以内に聞き始めない（onstart が来ない）ときは、止まったと表示し、押してもらって再開する。
    iPhone では、画面を触った操作の中でないと聞き始められないことがあるため（未確認） */
-setInterval(()=>{$('stall').hidden=!(S.phase==='live'&&want&&!alive&&Date.now()-startAt>3000)},1000);
+setInterval(()=>{$('stall').hidden=!(S.phase==='live'&&want&&!alive&&retried&&Date.now()-startAt>3000)},1000);
 $('stall').onclick=()=>{log('再開ボタン');$('stall').hidden=true;srStart()};
 let wl=null;const lock=async()=>{try{wl=await navigator.wakeLock?.request('screen')}catch(e){}};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.phase==='live')lock()});
@@ -136,7 +144,7 @@ $('hit').onclick=()=>{
     S={phase:'live',t0:Date.now(),segs:[],marks:[]};save();want=true;srStart();lock();show();return;
   }
   if(SR&&!want){want=true;srStart()} // 止まっていたら押したついでに再開
-  else if(SR&&want&&!alive&&Date.now()-startAt>3000){log('分からないボタンで再開');srStart()}
+  else if(SR&&want&&((!alive&&Date.now()-startAt>3000)||(alive&&Date.now()-Math.max(lastRes,startAt)>8000))){log('分からないボタンで開き直し');flush();srStart()} // 画面を触った操作の中で開き直す（Safari はこれが必要なことがある）
   log('分からないボタン','途中='+JSON.stringify(partial.slice(-12)));
   let seg=S.segs.length,ptxt=partial||'';
   if(!ptxt&&lastFin&&now()-lastFin.t<4000){seg=lastFin.seg;ptxt=S.segs[seg].text}
@@ -145,8 +153,8 @@ $('hit').onclick=()=>{
   toast('印をつけました');show();
 };
 $('endBtn').onclick=()=>{log('終了ボタン');
-  want=false;if(partial){onText(partial);partial=''}try{sr?.stop()}catch(e){}try{wl?.release()}catch(e){}
-  $('toast').classList.remove('show');setTimeout(()=>{S.phase='done';save();show();window.scrollTo(0,0)},800); // 最後の言葉が文字になるのを少し待つ
+  want=false;try{sr?.stop()}catch(e){} // 途中の文字は onend で記録する（先に記録すると、止めたあとに確定して届いた同じ文字と二重になっていた）try{wl?.release()}catch(e){}
+  $('toast').classList.remove('show');setTimeout(()=>{flush();S.phase='done';save();show();window.scrollTo(0,0)},800); // 最後の言葉が文字になるのを少し待つ
 };
 $('copyLog').onclick=async()=>{try{await navigator.clipboard.writeText($('logText').textContent);toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
 $('again').onclick=()=>{S={phase:'ready',t0:0,segs:[],marks:[]};save();show()};
