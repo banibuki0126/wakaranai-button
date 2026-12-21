@@ -105,9 +105,8 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let sr=null,want=false,partial='',lastEv=0,lastFin=null,alive=false,startAt=0,srN=0,lastRes=0,retried=false,noResRun=0,pageGot=false,denied=false;
 /* Safari（WebKit。iPhone/iPad は Chrome アプリも含む）と Chrome で音声認識の動きが違うため分ける。
    Chrome：聞き続けるモード（continuous）が安定しているので使う。区切りごとの開き直しで言葉が抜けるのを防ぐ。
-   Safari：iPhone の実機の記録では、ページを開いて最初の音声認識だけが文字を返し、2回目以降の開き直しは
-   聞き始めても「声が聞こえない」で終わった（2回の試験で同じ。原因は未確認）。そこで Safari でも聞き続けるモードを使い、
-   開き直しをできるだけしない。こちらから止めて開き直すこともしない。 */
+   Safari：iPhone の実機の記録（2026年12月22日）では、聞き始めても文字が一度も返らず、こちらの「8秒結果なしなら開き直す」が
+   聞いている最中の認識を2回止めていた。原因は未確認。Safari でも聞き続けるモードを使い、こちらから止めて開き直すことはしない。 */
 const WEBKIT=/AppleWebKit/.test(navigator.userAgent)&&!/Chrome\/|Chromium|Edg\//.test(navigator.userAgent);
 /* 不具合を調べるための動作の記録：音声認識の開始・結果・エラー・終了を時刻つきで残す（最新600件） */
 function log(...a){try{(S.log||(S.log=[])).push(mmss(now())+'.'+String(now()%1000).padStart(3,'0')+' '+a.join(' '));if(S.log.length>600)S.log.shift()}catch(e){}}
@@ -145,7 +144,7 @@ setInterval(()=>{
   $('stall').hidden=!(live&&((want&&!alive&&retried&&Date.now()-startAt>3000)||!want));
   $('stall').textContent=want?'文字起こしが止まりました。ここを押して再開':'ここを押して文字起こしを再開';
   /* Safari で、続けて2回の認識が文字を返さなかった、または前は文字が出ていたのに30秒以上何も出ないときは、
-     ページの読み込み直しをすすめる（ページを開いて最初の認識だけが動く、という実機の記録から。効くかは未確認） */
+     ページの読み込み直しをすすめる（読み込み直すと戻るかもしれない、という推測。効くかは未確認） */
   $('reload').hidden=!(live&&WEBKIT&&want&&(noResRun>=2||(alive&&pageGot&&Date.now()-Math.max(lastRes,startAt)>30000)));
 },1000);
 $('stall').onclick=()=>{log('再開ボタン');$('stall').hidden=true;if(!want){want=true;lock()}srStart()};
