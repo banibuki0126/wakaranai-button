@@ -58,7 +58,12 @@ input[type=number]{font:inherit;font-size:16px;width:5em;padding:8px;border-radi
 .mh .no{font-family:"Zen Maru Gothic",sans-serif;font-size:22px;font-weight:900;color:var(--btn)}
 .talk{font-size:18px;line-height:1.85;margin:10px 0;padding:12px 14px;border-radius:12px;background:var(--bg)}
 .talk .here{display:block;margin:6px 0;color:var(--btn);font-weight:700;font-size:15px}
-.talk .near{background:var(--hi);border-radius:4px}
+.talk .near{background:var(--hi);border-radius:4px;font-weight:700}
+.focus{margin:12px 0;padding:16px 18px;border-radius:14px;background:var(--hi);border-left:6px solid var(--btn)}
+.focus small{display:block;font-weight:700;color:var(--btn);font-size:15px}
+.focus .sent{font-size:clamp(20px,3.4vw,26px);line-height:1.6;font-weight:700;margin:6px 0 10px}
+.focus .row button{font-size:15px}
+button:disabled{opacity:.4;cursor:default}
 textarea{width:100%;font:inherit;font-size:16px;min-height:3.2em;padding:10px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
 .st button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:light-dark(#fff,#0f1d1c);font-weight:700}
 .st button.later[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:#fff}
@@ -130,7 +135,7 @@ audio{width:100%;margin-top:8px}
 
 <main id="review" hidden>
   <h1>分からなかったところ</h1>
-  <p>▶ で押したところの前後を聞き直せます。聞きたいことがあればメモして、先生に聞いてみましょう。</p>
+  <p>押したときに話されていた一文を大きく表示しています。ずれていたら「1つ前の文／1つ後の文」で合わせ、▶ で録音も聞き直せます。聞きたいことをメモして、先生に聞いてみましょう。</p>
   <div class="summary" id="sum"></div>
   <div id="marks"></div>
   <div class="row" style="margin-top:20px">
@@ -232,7 +237,7 @@ $('startBtn').onclick=async()=>{
 };
 $('resumeBtn').onclick=()=>{srDead='';begin()};
 $('hit').onclick=()=>{
-  S.marks.push({id:Date.now(),t:now(),memo:'',st:0,extra:0});save();
+  S.marks.push({id:Date.now(),t:now(),memo:'',st:0,extra:0,seg:S.segs.length,partial:partial||'',shift:0});save();
   navigator.vibrate?.(60);const h=$('hit');h.classList.add('pressed');setTimeout(()=>h.classList.remove('pressed'),150);
   toast(S.marks.length+'つ目の印をつけました');drawLive();
 };
@@ -286,20 +291,42 @@ function drawPlay(){document.querySelectorAll('[data-a=play]').forEach(b=>{const
 /* ---- 見直し ---- */
 const STS=['未確認','聞いて分かった','あとで調べる'];
 const excerpt=m=>{const from=m.t-(S.before+m.extra)*1000,to=m.t+S.after*1000;return S.segs.filter(s=>s.t>=from&&s.t<=to+4000)};
+/* 文字起こしを「一文」ずつに分ける（。？！で区切る。句点がなければ認識のひと区切りを一文とする） */
+function sentences(){
+  const out=[];S.segs.forEach((g,si)=>{let pos=0;(g.text.match(/[^。？！?!]+[。？！?!]*/g)||[g.text]).forEach(x=>{const t=x.trim();if(t)out.push({si,t:g.t,text:t,from:pos,to:pos+x.length});pos+=x.length})});
+  return out;
+}
+/* 押したときに話されていた一文を推定する
+   ・押した瞬間に話の途中だった → 押した後に確定した区切りの中で、押した時点までに話されていた位置の文
+   ・話の切れ目だった → 押す直前に確定した区切りの最後の文 */
+function targetIdx(m,ss){
+  if(!ss.length)return -1;
+  let base=-1;
+  if(m.seg==null){for(let k=ss.length-1;k>=0;k--)if(ss[k].t<=m.t+3000){base=k;break}}
+  else if(m.partial&&S.segs[m.seg]){const pos=m.partial.length;const c=ss.filter(x=>x.si===m.seg);const hit=c.find(x=>pos>=x.from&&pos<=x.to)||c[c.length-1];base=ss.indexOf(hit)}
+  else{for(let k=ss.length-1;k>=0;k--)if(ss[k].si<m.seg){base=k;break}if(base<0&&S.segs[m.seg])base=ss.findIndex(x=>x.si===m.seg)}
+  if(base<0)return -1;
+  return Math.max(0,Math.min(ss.length-1,base+(m.shift||0)));
+}
 async function drawReview(){
   const c=[0,0,0];S.marks.forEach(m=>c[m.st]++);
   $('sum').innerHTML=`<span>印 ${S.marks.length} か所</span><span>聞いて分かった ${c[1]}</span><span>あとで調べる ${c[2]}</span><span>未確認 ${c[0]}</span>`;
-  const u=await loadAudio();const hasA=u.length>0;
+  const u=await loadAudio();const hasA=u.length>0;const ss=sentences();
   if(!S.marks.length)$('marks').innerHTML='<div class="card">印はついていません。分からないところがなかったなら、それで大丈夫です。</div>';
   else $('marks').innerHTML=S.marks.map((m,i)=>{
-    const segs=excerpt(m);let talk='';
-    if(!segs.length)talk=`<span class="muted">${S.segs.length?'この前後に文字になった発言はありません。':'文字起こしはありません。'}${hasA?'録音を聞いて確認してください。':''}</span>`;
-    else{const pre=segs.filter(s=>s.t<=m.t),post=segs.filter(s=>s.t>m.t);
-      talk=pre.map((s,j)=>`<span class="${j===pre.length-1?'near':''}">${esc(s.text)}</span>`).join(' ')+'<span class="here">▼ ここで押しました（'+mmss(m.t)+'）</span>'+post.map(s=>esc(s.text)).join(' ')}
+    const ti=targetIdx(m,ss);let focus='',talk='';
+    if(ti<0)focus=`<div class="focus"><small>分からなかった一文</small><p class="muted" style="margin:4px 0">${S.segs.length?'押したあたりは文字になっていません。':'文字起こしはありません。'}${hasA?'下の ▶ で録音を聞いて確認してください。':''}</p></div>`;
+    else{
+      focus=`<div class="focus"><small>分からなかった一文${m.shift?'（ずらしました）':''}</small><p class="sent">「${esc(ss[ti].text)}」</p>
+        <div class="row"><button data-a="prev" ${ti===0?'disabled':''}>← 1つ前の文</button><button data-a="next" ${ti===ss.length-1?'disabled':''}>1つ後の文 →</button></div></div>`;
+      const lo=Math.max(0,ti-3),hi=Math.min(ss.length,ti+3);
+      talk=ss.slice(lo,hi).map((x,k)=>`<span class="${lo+k===ti?'near':''}">${esc(x.text)}</span>`).join(' ');
+    }
     return `<article class="card mark" data-i="${i}">
       <div class="mh"><span class="no">${i+1}つ目</span><span class="muted">診察開始から ${mmss(m.t)}</span></div>
-      <div class="row">${hasA?'<button data-a="play" class="play" aria-pressed="false">▶ この部分を聞く</button>':''}<button data-a="more">もっと前から（＋30秒）</button><span class="muted">${mmss(m.t-(S.before+m.extra)*1000)}〜${mmss(m.t+S.after*1000)}</span></div>
-      <div class="talk">${talk}</div>
+      ${focus}
+      ${talk?`<details><summary>前後の会話を見る</summary><div class="talk">${talk}</div></details>`:''}
+      <div class="row" style="margin-top:8px">${hasA?'<button data-a="play" class="play" aria-pressed="false">▶ この部分を聞く</button>':''}${hasA?'<button data-a="more">もっと前から（＋30秒）</button>':''}${hasA?`<span class="muted">${mmss(m.t-(S.before+m.extra)*1000)}〜${mmss(m.t+S.after*1000)}</span>`:''}</div>
       <p style="margin:12px 0 4px"><label for="memo${m.id}"><b>先生に聞きたいこと</b></label></p>
       <textarea id="memo${m.id}" data-a="memo" placeholder="例：この薬はいつまで飲むのですか？">${esc(m.memo)}</textarea>
       <div class="row st" style="margin-top:10px">${STS.map((s,k)=>`<button data-a="st" data-k="${k}" class="${k===2?'later':''}" aria-pressed="${m.st===k}">${s}</button>`).join('')}</div>
@@ -312,10 +339,12 @@ async function drawReview(){
 $('marks').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.closest('[data-i]').dataset.i,m=S.marks[i];
   if(b.dataset.a==='play')playMark(i,b);
   if(b.dataset.a==='more'){m.extra+=30;save();drawReview()}
+  if(b.dataset.a==='prev'){m.shift=(m.shift||0)-1;save();drawReview()}
+  if(b.dataset.a==='next'){m.shift=(m.shift||0)+1;save();drawReview()}
   if(b.dataset.a==='st'){m.st=+b.dataset.k;save();drawReview()}});
 $('marks').addEventListener('input',e=>{if(e.target.dataset.a==='memo'){S.marks[+e.target.closest('[data-i]').dataset.i].memo=e.target.value;save()}});
 
-const asText=()=>S.marks.map((m,i)=>`【${i+1}つ目】${mmss(m.t)}\n会話：${excerpt(m).map(s=>s.text).join(' ')||'（なし）'}\n聞きたいこと：${m.memo||'（なし）'}\n状態：${STS[m.st]}`).join('\n\n');
+const asText=()=>{const ss=sentences();return S.marks.map((m,i)=>{const ti=targetIdx(m,ss);return `【${i+1}つ目】${mmss(m.t)}\n分からなかった一文：${ti<0?'（文字なし）':ss[ti].text}\n聞きたいこと：${m.memo||'（なし）'}\n状態：${STS[m.st]}`}).join('\n\n')};
 $('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(asText());toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
 
 /* ---- 起動 ---- */
