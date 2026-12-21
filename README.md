@@ -10,5 +10,6 @@
 ## 版
 
 - 最新版：https://banibuki0126.github.io/wakaranai-button/
-- v2（2026年12月21日、改良前の版）：https://banibuki0126.github.io/wakaranai-button/v2/
+- v3（2026年12月21日、2回目の改良前の版）：https://banibuki0126.github.io/wakaranai-button/v3/
+- v2（2026年12月21日、1回目の改良前の版）：https://banibuki0126.github.io/wakaranai-button/v2/
 - v1（2026年12月18日、最初の iPad 版。録音つき）：https://banibuki0126.github.io/wakaranai-button/v1/

@@ -33,6 +33,10 @@ button:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
 .note{color:var(--sub);font-size:15px;text-align:center}
 #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 22px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.show{opacity:1}
+#undo{display:block;margin:10px auto 0;font-size:16px;min-height:44px}
+#heard{min-height:1.6em;margin-top:8px;white-space:nowrap;overflow:hidden}
+body.lg .card p{font-size:clamp(26px,5vw,34px)}body.lg #all{font-size:21px}
+.tools{display:flex;justify-content:flex-end;margin:-4px 0 4px}
 .inapp{background:var(--hi);border-radius:12px;padding:10px 14px;font-size:15px;margin:8px 0}
 dialog{border:0;border-radius:16px;padding:20px;max-width:420px;background:var(--card);color:var(--ink)}dialog::backdrop{background:#0008}
 .btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:24px}
@@ -63,6 +67,8 @@ h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
   <div class="stage"><div>
     <button id="hit" class="big go">はじめる</button>
     <div class="count" id="count">診察が始まったら押してください</div>
+    <button id="undo" hidden>いまの印を取り消す</button>
+    <p class="note" id="heard"></p>
   </div></div>
   <button id="endBtn" class="end" hidden>終了</button>
   <button id="stall" hidden>文字起こしが止まりました。ここを押して再開</button>
@@ -71,6 +77,7 @@ h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
 
 <main id="result" hidden>
   <h1>分からなかったところ</h1>
+  <div class="tools"><button id="bigBtn">文字を大きく</button></div>
   <div id="marks"></div>
   <h2>会話の全文</h2>
   <div id="all"></div>
@@ -83,11 +90,11 @@ h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
 <script>
 {
 const $=i=>document.getElementById(i);
-const KEY='wakaranai-simple-v3'; // v2/ と同じ場所に保存して記録が混ざらないよう、別の名前にする
+const KEY='wakaranai-simple-v4'; // 残した版（v2/・v3/）と記録が混ざらないよう、版ごとに別の名前にする
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mmss=ms=>{const s=Math.max(0,Math.floor(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 let S={phase:'ready',t0:0,segs:[],marks:[]};
-try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.phase)S=s}catch(e){}
+try{const s=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('wakaranai-simple-v3')||'null');if(s&&s.phase)S=s}catch(e){} // 初回だけ前の版の記録を引き継ぐ
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const now=()=>Date.now()-S.t0;
 let tt;const toast=m=>{$('toast').textContent=m;$('toast').classList.add('show');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('show'),1500)};
@@ -153,14 +160,25 @@ $('hit').onclick=()=>{
   if(SR&&!want){want=true;srStart()} // 止まっていたら押したついでに再開
   else if(SR&&want&&((!alive&&Date.now()-startAt>3000)||(alive&&Date.now()-Math.max(lastRes,startAt)>8000))){log('分からないボタンで開き直し');flush();srStart()} // 画面を触った操作の中で開き直す（Safari はこれが必要なことがある）
   log('分からないボタン','途中='+JSON.stringify(partial.slice(-12)));
+  const last=S.marks[S.marks.length-1];
+  if(last&&now()-last.t<1500){log('続けて押された→1回にまとめる');toast('印をつけました');return} // 続けて押した分は1回にまとめる
   let seg=S.segs.length,ptxt=partial||'';
   if(!ptxt&&lastFin&&now()-lastFin.t<4000){seg=lastFin.seg;ptxt=S.segs[seg].text}
   S.marks.push({t:now(),seg,partial:ptxt});save();
   navigator.vibrate?.(60);$('hit').classList.add('pressed');setTimeout(()=>$('hit').classList.remove('pressed'),150);
   toast('印をつけました');show();
+  $('undo').hidden=false;clearTimeout(undoT);undoT=setTimeout(()=>$('undo').hidden=true,6000); // 押し間違えたときのため、6秒だけ取り消しを出す
 };
-$('endBtn').onclick=()=>{log('終了ボタン');
-  want=false;try{sr?.stop()}catch(e){} // 途中の文字は onend で記録する（先に記録すると、止めたあとに確定して届いた同じ文字と二重になっていた）try{wl?.release()}catch(e){}
+let undoT;
+$('undo').onclick=()=>{S.marks.pop();save();log('印を取り消し');$('undo').hidden=true;toast('取り消しました');show()};
+/* 聞こえている言葉を1行だけ出す：文字起こしが止まっていることに気づけるように */
+setInterval(()=>{if(S.phase!=='live'||!SR){$('heard').textContent='';return}const t=((S.segs.length?S.segs[S.segs.length-1].text:'')+' '+partial).trim();$('heard').innerHTML=t?'<span>聞こえている言葉：…'+esc(t.slice(-30))+'</span>':''},500);
+/* 結果画面の文字の大きさ（この端末に覚えておく） */
+const setBig=on=>{document.body.classList.toggle('lg',on);$('bigBtn').textContent=on?'文字を元の大きさに':'文字を大きく';try{localStorage.setItem('wakaranai-big',on?'1':'')}catch(e){}};
+$('bigBtn').onclick=()=>setBig(!document.body.classList.contains('lg'));
+try{setBig(localStorage.getItem('wakaranai-big')==='1')}catch(e){}
+$('endBtn').onclick=()=>{log('終了ボタン');$('undo').hidden=true;
+  want=false;try{sr?.stop()}catch(e){}try{wl?.release()}catch(e){} // 途中の文字は onend で記録する（先に記録すると、止めたあとに確定して届いた同じ文字と二重になっていた）
   $('toast').classList.remove('show');setTimeout(()=>{flush();S.phase='done';save();show();window.scrollTo(0,0)},800); // 最後の言葉が文字になるのを少し待つ
 };
 $('copyLog').onclick=async()=>{try{await navigator.clipboard.writeText($('logText').textContent);toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
