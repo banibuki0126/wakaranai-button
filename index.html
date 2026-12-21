@@ -33,6 +33,9 @@ button:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
 .note{color:var(--sub);font-size:15px;text-align:center}
 #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 22px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.show{opacity:1}
+#stall{align-self:center;background:var(--hi);border:2px solid var(--btn);font-weight:700;margin-bottom:12px}
+details.log{margin-top:28px;color:var(--sub);font-size:14px}details.log summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+details.log pre{white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:50vh;overflow:auto;background:var(--card);padding:10px;border-radius:8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin:12px 0}
 .card small{color:var(--btn);font-weight:700}
 .card p{font-size:clamp(20px,3.4vw,25px);line-height:1.6;font-weight:700;margin:4px 0 0}
@@ -57,6 +60,7 @@ h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
     <div class="count" id="count">診察が始まったら押してください</div>
   </div></div>
   <button id="endBtn" class="end" hidden>終了</button>
+  <button id="stall" hidden>文字起こしが止まりました。ここを押して再開</button>
   <p class="note" id="note"></p>
 </main>
 
@@ -66,6 +70,7 @@ h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
   <h2>会話の全文</h2>
   <div id="all"></div>
   <p style="text-align:center;margin-top:24px"><button id="again">もう一度はじめる</button></p>
+  <details class="log"><summary>動作の記録（不具合を調べるため）</summary><p><button id="copyLog">記録をコピー</button></p><pre id="logText"></pre></details>
 </main>
 
 <script>
@@ -82,25 +87,36 @@ let tt;const toast=m=>{$('toast').textContent=m;$('toast').classList.add('show')
 
 /* ---- 文字起こし（ブラウザの音声認識。iPad では途中で止まるため、短く区切って再起動し続ける） ---- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let sr=null,want=false,partial='',lastEv=0,lastFin=null;
+let sr=null,want=false,partial='',lastEv=0,lastFin=null,alive=false,startAt=0,srN=0;
+/* 不具合を調べるための動作の記録：音声認識の開始・結果・エラー・終了を時刻つきで残す（最新600件） */
+function log(...a){try{(S.log||(S.log=[])).push(mmss(now())+'.'+String(now()%1000).padStart(3,'0')+' '+a.join(' '));if(S.log.length>600)S.log.shift()}catch(e){}}
 function setOn(on,msg){$('status').classList.toggle('on',on);$('stText').textContent=msg||(on?'文字にしています':'止まっています')}
 function onText(t){t=t.trim();if(!t)return;S.segs.push({t:now(),text:t});lastFin={t:now(),seg:S.segs.length-1};save()}
 function srStart(){
   if(!SR||!want)return;
   try{sr?.abort()}catch(e){}
-  const r=new SR();sr=r;r.lang='ja-JP';r.continuous=false;r.interimResults=true;
-  r.onstart=()=>{lastEv=Date.now();setOn(true)};
+  const r=new SR();sr=r;r.lang='ja-JP';r.continuous=false;r.interimResults=true;r.n=++srN;alive=false;startAt=Date.now();
+  log('#'+r.n,'start呼び出し');
+  r.onstart=()=>{lastEv=Date.now();alive=true;log('#'+r.n,'onstart');setOn(true)};
+  r.onaudiostart=()=>log('#'+r.n,'audiostart');
+  r.onspeechend=()=>log('#'+r.n,'speechend');
   /* 結果が複数のかたまりに分かれて届く端末があるため、最初のかたまりから全部つなげる
      （以前は最後のかたまりしか残さず、それより前の言葉が消えていた）。
      確定した分は r.cut 文字目まで記録済みとし、同じ言葉を二重に記録しない */
   r.cut=0;
   r.onresult=e=>{lastEv=Date.now();let full='',fin=true;for(let i=0;i<e.results.length;i++){full+=e.results[i][0].transcript;if(!e.results[i].isFinal)fin=false}
-    const rest=full.slice(r.cut);if(fin){if(rest.trim())onText(rest);r.cut=full.length;partial=''}else partial=rest};
-  r.onerror=e=>{lastEv=Date.now();if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;setOn(false,'マイクが許可されていません')}};
-  r.onend=()=>{if(sr!==r)return;if(partial){onText(partial);partial=''}if(want)setTimeout(()=>{if(want&&sr===r)srStart()},150);else setOn(false)};
-  try{r.start();lastEv=Date.now()}catch(e){}
+    const rest=full.slice(r.cut);
+    log('#'+r.n,'result','idx='+e.resultIndex,'件数='+e.results.length,'確定='+[...e.results].map(x=>x.isFinal?1:0).join(''),'長さ='+full.length,'cut='+r.cut,'末尾='+JSON.stringify(full.slice(-12)));
+    if(fin){if(rest.trim())onText(rest);r.cut=full.length;partial=''}else partial=rest};
+  r.onerror=e=>{lastEv=Date.now();log('#'+r.n,'error',e.error,e.message||'');if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;setOn(false,'マイクが許可されていません')}};
+  r.onend=()=>{log('#'+r.n,'onend',sr===r?'':'(古い)');if(sr!==r)return;alive=false;if(partial){onText(partial);partial=''}if(want)setTimeout(()=>{if(want&&sr===r)srStart()},150);else setOn(false)};
+  try{r.start();lastEv=Date.now()}catch(e){log('#'+r.n,'start失敗',e.name,e.message)}
 }
-setInterval(()=>{if(want&&Date.now()-lastEv>12000){lastEv=Date.now();if(partial){onText(partial);partial=''}srStart()}},3000);
+setInterval(()=>{if(want&&Date.now()-lastEv>12000){log('反応なし12秒→作り直し');lastEv=Date.now();if(partial){onText(partial);partial=''}srStart()}},3000);
+/* 開き直しても3秒以内に聞き始めない（onstart が来ない）ときは、止まったと表示し、押してもらって再開する。
+   iPhone では、画面を触った操作の中でないと聞き始められないことがあるため（未確認） */
+setInterval(()=>{$('stall').hidden=!(S.phase==='live'&&want&&!alive&&Date.now()-startAt>3000)},1000);
+$('stall').onclick=()=>{log('再開ボタン');$('stall').hidden=true;srStart()};
 let wl=null;const lock=async()=>{try{wl=await navigator.wakeLock?.request('screen')}catch(e){}};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.phase==='live')lock()});
 
@@ -120,16 +136,19 @@ $('hit').onclick=()=>{
     S={phase:'live',t0:Date.now(),segs:[],marks:[]};save();want=true;srStart();lock();show();return;
   }
   if(SR&&!want){want=true;srStart()} // 止まっていたら押したついでに再開
+  else if(SR&&want&&!alive&&Date.now()-startAt>3000){log('分からないボタンで再開');srStart()}
+  log('分からないボタン','途中='+JSON.stringify(partial.slice(-12)));
   let seg=S.segs.length,ptxt=partial||'';
   if(!ptxt&&lastFin&&now()-lastFin.t<4000){seg=lastFin.seg;ptxt=S.segs[seg].text}
   S.marks.push({t:now(),seg,partial:ptxt});save();
   navigator.vibrate?.(60);$('hit').classList.add('pressed');setTimeout(()=>$('hit').classList.remove('pressed'),150);
   toast('印をつけました');show();
 };
-$('endBtn').onclick=()=>{
+$('endBtn').onclick=()=>{log('終了ボタン');
   want=false;if(partial){onText(partial);partial=''}try{sr?.stop()}catch(e){}try{wl?.release()}catch(e){}
   $('toast').classList.remove('show');setTimeout(()=>{S.phase='done';save();show();window.scrollTo(0,0)},800); // 最後の言葉が文字になるのを少し待つ
 };
+$('copyLog').onclick=async()=>{try{await navigator.clipboard.writeText($('logText').textContent);toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
 $('again').onclick=()=>{S={phase:'ready',t0:0,segs:[],marks:[]};save();show()};
 setInterval(()=>{$('clock').textContent=S.phase==='live'?mmss(now()):''},500);
 
@@ -150,6 +169,7 @@ function locate(m,ss){
 }
 const AROUND=25; // カードに出す、印の言葉の前後の文字数（仮の値）
 function drawResult(){
+  $('logText').textContent=(S.log||[]).join('\n')+'\n'+navigator.userAgent;
   const ss=sentences(),hits=new Set();
   $('marks').innerHTML=!S.marks.length?'<div class="card">印はついていません。</div>':S.marks.map((m,i)=>{
     const L=locate(m,ss);
