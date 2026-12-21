@@ -33,6 +33,10 @@ button:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
 .note{color:var(--sub);font-size:15px;text-align:center}
 #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 22px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.show{opacity:1}
+.inapp{background:var(--hi);border-radius:12px;padding:10px 14px;font-size:15px;margin:8px 0}
+dialog{border:0;border-radius:16px;padding:20px;max-width:420px;background:var(--card);color:var(--ink)}dialog::backdrop{background:#0008}
+.btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:24px}
+#all p.first{margin-top:14px}
 #stall{align-self:center;background:var(--hi);border:2px solid var(--btn);font-weight:700;margin-bottom:12px}
 details.log{margin-top:28px;color:var(--sub);font-size:14px}details.log summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 details.log pre{white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:50vh;overflow:auto;background:var(--card);padding:10px;border-radius:8px}
@@ -42,7 +46,7 @@ details.log pre{white-space:pre-wrap;word-break:break-all;font-size:12px;max-hei
 mark{background:linear-gradient(transparent 45%,#ffb347 45%);color:inherit;padding:0 2px}
 h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
 #all{background:var(--card);border-radius:16px;padding:16px 18px;border:1px solid var(--line)}
-#all p{margin:6px 0}#all time{color:var(--sub);font-size:14px;margin-right:8px}
+#all p{margin:4px 0}#all time{display:inline-block;min-width:3.6em;color:var(--sub);font-size:14px}
 #all .hit{background:var(--hi);border-radius:4px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -51,6 +55,7 @@ h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
 <div id="toast" role="status" aria-live="polite"></div>
 
 <main id="live">
+  <p class="inapp" id="inapp" hidden>LINE などのアプリの中で開いています。マイクの許可が「LINE」などアプリ宛てに出たり、文字起こしが動かなかったりすることがあります。うまくいかないときは、メニューから「ブラウザで開く」（Safari・Chrome）を選んでください。</p>
   <div class="top">
     <div id="status" class="status"><span class="dot"></span><span id="stText">待機中</span></div>
     <div class="clock" id="clock"></div>
@@ -69,14 +74,16 @@ h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
   <div id="marks"></div>
   <h2>会話の全文</h2>
   <div id="all"></div>
-  <p style="text-align:center;margin-top:24px"><button id="again">もう一度はじめる</button></p>
+  <div class="btns"><button id="resume">診察に戻って続ける</button><button id="again">記録を消して、もう一度はじめる</button></div>
   <details class="log"><summary>動作の記録（不具合を調べるため）</summary><p><button id="copyLog">記録をコピー</button></p><pre id="logText"></pre></details>
 </main>
+
+<dialog id="dlg"><p id="dlgText"></p><div class="btns" style="margin-top:12px"><button id="dlgNo">やめる</button><button id="dlgYes">はい</button></div></dialog>
 
 <script>
 {
 const $=i=>document.getElementById(i);
-const KEY='wakaranai-simple-v1';
+const KEY='wakaranai-simple-v3'; // v2/ と同じ場所に保存して記録が混ざらないよう、別の名前にする
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mmss=ms=>{const s=Math.max(0,Math.floor(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 let S={phase:'ready',t0:0,segs:[],marks:[]};
@@ -157,7 +164,12 @@ $('endBtn').onclick=()=>{log('終了ボタン');
   $('toast').classList.remove('show');setTimeout(()=>{flush();S.phase='done';save();show();window.scrollTo(0,0)},800); // 最後の言葉が文字になるのを少し待つ
 };
 $('copyLog').onclick=async()=>{try{await navigator.clipboard.writeText($('logText').textContent);toast('コピーしました')}catch(e){toast('コピーできませんでした')}};
-$('again').onclick=()=>{S={phase:'ready',t0:0,segs:[],marks:[]};save();show()};
+const ask=msg=>new Promise(r=>{const d=$('dlg');$('dlgText').textContent=msg;d.showModal();$('dlgYes').onclick=()=>{d.close();r(true)};$('dlgNo').onclick=()=>{d.close();r(false)}});
+/* 記録を消す前に確かめる（押し間違いで今回の記録が消えないように） */
+$('again').onclick=async()=>{if(S.marks.length||S.segs.length){if(!await ask('今回の記録（印と文字起こし）をすべて消して、もう一度はじめます。よろしいですか？'))return}S={phase:'ready',t0:0,segs:[],marks:[]};save();show()};
+/* 終了を押し間違えたときのために、同じ記録のまま診察に戻って続けられるようにする */
+$('resume').onclick=()=>{log('診察に戻る');S.phase='live';save();want=true;srStart();lock();show();window.scrollTo(0,0)};
+if(/\bLine\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent))$('inapp').hidden=false; // アプリ内ブラウザの案内
 setInterval(()=>{$('clock').textContent=S.phase==='live'?mmss(now()):''},500);
 
 /* ---- 結果：押したところの一文と言葉に印をつける ---- */
@@ -210,8 +222,8 @@ function drawResult(){
     let html=w?esc(T.slice(a,Math.max(a,w.a)))+'<mark>'+esc(T.slice(w.a,w.b))+'</mark>'+esc(T.slice(Math.min(b,w.b),b)):esc(T.slice(a,b));
     html=(a>0?'…':'')+html+(b<T.length?'…':'');
     return `<div class="card"><small>${i+1}つ目（${mmss(m.t)}）</small><p>「${html}」</p></div>`}).join('');
-  // 全文は元の文字（空白も含む）のまま出し、印のある文だけ色をつける
-  $('all').innerHTML=S.segs.length?S.segs.map((g,si)=>{let h='',p=0;for(const x of ss.filter(x=>x.si===si&&hits.has(x))){h+=esc(g.text.slice(p,x.from))+`<span class="hit">${esc(x.text)}</span>`;p=x.from+x.text.length}return `<p><time>${mmss(g.t)}</time>${h+esc(g.text.slice(p))}</p>`}).join(''):'<p style="color:var(--sub)">文字起こしはありません。</p>';
+  // 全文は1文ずつ改行して出し（長いかたまりでも読みやすいように）、印のある文だけ色をつける。時刻はかたまりの最初の行にだけ出す
+  $('all').innerHTML=ss.length?ss.map((x,j)=>{const first=j===0||ss[j-1].si!==x.si;return `<p class="${first?'first':''}"><time>${first?mmss(S.segs[x.si].t):'　　　'}</time>${hits.has(x)?`<span class="hit">${esc(x.text)}</span>`:esc(x.text)}</p>`}).join(''):'<p style="color:var(--sub)">文字起こしはありません。</p>';
 }
 show();
 if(S.phase==='live')setOn(false,'止まっています（分からないボタンで再開）');
