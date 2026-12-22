@@ -1,6 +1,6 @@
 # 分からないボタン
 
-診察中、分からないところで患者さんがボタンを押し、終了ボタンを押すと会話の文字起こしが表示され、押したところの一文に下線、押した言葉にマーカーがつく Web アプリです。
+診察中、分からないところで患者さんがボタンを押し、終了ボタンを押すと会話の文字起こしが表示され、会話の全文の中で、押したところの文に下線、押した言葉に黄色地がつく Web アプリです。
 
 - 最新版は、録音を15秒ごとに区切って Supabase の関数（`supabase/functions/transcribe`）に送り、その関数が OpenAI で文字にして返します。OpenAI の API キーは関数のシークレットにだけ置き、このリポジトリやページには入れません。
 - 文字起こしの結果と設定（関数の URL・合言葉）はブラウザの中（localStorage）にだけ保存されます。音声は端末にも関数にも保存しません。
@@ -22,7 +22,8 @@
 
 ## 版
 
-- 最新版（OpenAI の文字起こし。押したところの文に下線、押した言葉にマーカー）：https://banibuki0126.github.io/wakaranai-button/
+- 最新版（OpenAI の文字起こし。会話の全文だけを出し、押した文に下線、押した言葉に黄色地）：https://banibuki0126.github.io/wakaranai-button/
+- v9（2026年12月22日、カードに下線とマーカー、その下に全文を出す版）：https://banibuki0126.github.io/wakaranai-button/v9/
 - v8（2026年12月22日、カードをなくし会話の全文1つにまとめた版）：https://banibuki0126.github.io/wakaranai-button/v8/
 - v7（2026年12月22日、押した文をカードで出し、文に下線を引く版）：https://banibuki0126.github.io/wakaranai-button/v7/
 - v6（2026年12月22日、OpenAI の文字起こしで、言葉にマーカーを引く版）：https://banibuki0126.github.io/wakaranai-button/v6/
