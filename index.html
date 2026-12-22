@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>分からないボタン</title>
-<meta name="claude:search" content="診察中に分からないところで大きなボタンを押すと、終了後に録音の文字起こし（OpenAI）が表示され、会話の全文の中で、押したところの文に下線、押した言葉にマーカーがついているアプリ。オレンジの大きな丸いボタンが中心の、やさしい配色の画面。">
+<meta name="claude:search" content="診察中に分からないところで大きなボタンを押すと、終了後に録音の文字起こし（OpenAI）が表示され、押したところの一文に下線、押した言葉にマーカーがついているアプリ。オレンジの大きな丸いボタンが中心の、やさしい配色の画面。">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="theme-color" content="#e8590c">
@@ -35,8 +35,7 @@ button:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
 #toast.show{opacity:1}
 #undo{display:block;margin:10px auto 0;font-size:16px;min-height:44px}
 #heard{min-height:1.6em;margin-top:8px;white-space:nowrap;overflow:hidden}
-#all{font-size:19px;line-height:1.9}body.lg #all{font-size:clamp(24px,4.6vw,30px)}
-.legend{color:var(--sub);font-size:15px;margin:0 0 4px}
+body.lg .card p{font-size:clamp(26px,5vw,34px)}body.lg #all{font-size:21px}
 .tools{display:flex;justify-content:flex-end;margin:-4px 0 4px}
 .inapp{background:var(--hi);border-radius:12px;padding:10px 14px;font-size:15px;margin:8px 0}
 dialog{border:0;border-radius:16px;padding:20px;max-width:420px;background:var(--card);color:var(--ink)}dialog::backdrop{background:#0008}
@@ -106,10 +105,11 @@ a{color:var(--teal)}
 </main>
 
 <main id="result" hidden>
-  <h1>会話の全文</h1>
-  <p class="legend"><u>下線</u>：分からないを押したところの文　<mark>マーカー</mark>：押したときの言葉</p>
+  <h1>分からなかったところ</h1>
   <div class="tools"><button id="bigBtn">文字を大きく</button></div>
   <p class="warn" id="failNote" hidden></p>
+  <div id="marks"></div>
+  <h2>会話の全文</h2>
   <div id="all"></div>
   <div class="btns"><button id="resume">診察に戻って続ける</button><button id="again">記録を消して、もう一度はじめる</button></div>
   <details class="log"><summary>動作の記録（不具合を調べるため）</summary><p><button id="copyLog">記録をコピー</button></p><pre id="logText"></pre></details>
@@ -119,13 +119,13 @@ a{color:var(--teal)}
 <script>
 {
 const $=i=>document.getElementById(i);
-const KEY='wakaranai-ai-v3',CFG='wakaranai-ai-config'; // 記録は版ごとに別の名前（残した v7/・v6/ と混ざらないように）。設定（URL・合言葉）は共通
+const KEY='wakaranai-ai-v4',CFG='wakaranai-ai-config'; // 記録は版ごとに別の名前（残した v8/・v7/・v6/ と混ざらないように）。設定（URL・合言葉）は共通
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mmss=ms=>{const s=Math.max(0,Math.floor(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 const fresh=()=>({phase:'ready',t0:0,chunks:[],marks:[],log:[]});
-let S=fresh();try{const s=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('wakaranai-ai-v2')||localStorage.getItem('wakaranai-ai-v1')||'null');if(s&&s.phase)S=s}catch(e){}
-/* 初回だけ、前の版（v7＝'wakaranai-ai-v2'、なければ v6＝'wakaranai-ai-v1'）の記録を読み込む。読むだけで、前の版の記録は消したり書き換えたりしない。
-   この版で保存するときは、この版の名前（KEY）にだけ書く */
+let S=fresh();try{const s=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('wakaranai-ai-v3')||localStorage.getItem('wakaranai-ai-v2')||localStorage.getItem('wakaranai-ai-v1')||'null');if(s&&s.phase)S=s}catch(e){}
+/* 初回だけ、前の版（v8＝'wakaranai-ai-v3'、v7＝'wakaranai-ai-v2'、v6＝'wakaranai-ai-v1' の順）の記録を読み込む。
+   読むだけで、前の版の記録は消したり書き換えたりしない。この版で保存するときは、この版の名前（KEY）にだけ書く */
 let C={url:'',pass:'',hint:''};try{Object.assign(C,JSON.parse(localStorage.getItem(CFG)||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const now=()=>Date.now()-S.t0;
@@ -296,27 +296,32 @@ function sentences(G,B){
   return out;
 }
 const words=T=>[...T.matchAll(/[^ぁ-ゖゝゞ、。，．,.!?！？「」『』（）()\s]+/g)].map(x=>({a:x.index,b:x.index+x[0].length}));
-/* 結果は会話の全文だけを出す。押したところの文に下線、押したときの言葉にマーカー（1つの文で何回押されても、言葉ごとにマーカー） */
+const MAXLEN=160; // カードに出す文の上限の文字数（仮の値）。句読点が返らず文が長すぎるときだけ、押した位置の前後で切る
 function drawResult(){
   $('logText').textContent=S.log.join('\n')+'\n'+navigator.userAgent+'\n録音形式: '+pickMime();
-  const B=build(),ss=sentences(B.G,B),hits=new Map(),hows=[];let none=0;
+  const B=build(),ss=sentences(B.G,B),hits=new Set();const hows=[];
   const bad=S.chunks.filter(c=>c.st==='err'||c.st==='wait'||c.st==='send'||c.st==='rec');
   $('failNote').hidden=!bad.length;
   $('failNote').innerHTML=bad.length?esc(bad.length+' 区切り（'+bad.map(c=>mmss(c.t)).join('、')+' から）が文字になっていません。'+(bad.find(c=>c.err)?'理由：'+bad.find(c=>c.err).err:''))+(bad.some(c=>blobs.has(c.id))?' <button id="retry">もう一度送る</button>':''):'';
   $('retry')&&($('retry').onclick=()=>{bad.forEach(c=>{if(blobs.has(c.id)){c.st='wait';c.tries=0}});S.phase='sending';save();render();pump()});
-  S.marks.forEach((m,i)=>{
+  $('marks').innerHTML=!S.marks.length?'<div class="card">印はついていません。</div>':S.marks.map((m,i)=>{
     const p=timeToPos(B,m.t-LAG),s=p&&(ss.find(x=>p.g>x.from&&p.g<=x.to)||ss.filter(x=>x.from<p.g).pop());
-    if(!s){none++;hows.push((i+1)+'つ目=文字なし');return}
+    if(!s)return `<div class="card"><small>${i+1}つ目（${mmss(m.t)}）</small><p style="font-weight:400;font-size:17px;color:var(--sub)">押したあたりは文字になっていません</p></div>`;
+    hits.add(s);const T=s.text,q=Math.min(T.length,Math.max(0,p.g-s.from));
+    /* 押したところの文を頭から終わりまで出し、文全体に下線を引く。長すぎる文だけ、押した位置の前後で切る */
+    let a=0,b=T.length;
+    if(T.length>MAXLEN){a=Math.max(0,Math.min(q-MAXLEN/2,T.length-MAXLEN));b=Math.min(T.length,a+MAXLEN)}
+    /* 下線の文の中で、押したときの言葉にマーカー（v6 と同じ決め方）：押した位置の言葉（2文字以上）→ その前の2文字以上の言葉
+       → 文の頭で前に言葉がなければ、すぐ後（3文字以内）の言葉 */
+    const W=words(T),inside=W.find(w=>w.a<q&&q<=w.b);
+    let w=(inside&&inside.b-inside.a>=2)?inside:(W.filter(w=>w.b<=q&&w.b-w.a>=2).pop()||inside||W.find(w=>w.a>=q&&w.a-q<=3&&w.b-w.a>=2)||null);
+    if(w&&(w.a<a||w.b>b))w=null; // 切った範囲の外ならマーカーなし
+    const body=w?esc(T.slice(a,w.a))+'<mark>'+esc(T.slice(w.a,w.b))+'</mark>'+esc(T.slice(w.b,b)):esc(T.slice(a,b));
+    const html=(a>0?'…':'')+'<u>'+body+'</u>'+(b<T.length?'…':'');
     hows.push((i+1)+'つ目='+p.how);
-    const T=s.text,q=Math.min(T.length,Math.max(0,p.g-s.from)),W=words(T),inside=W.find(w=>w.a<q&&q<=w.b);
-    /* マーカーの言葉：押した位置の言葉（2文字以上）→ その前の2文字以上の言葉 → 文の頭で前に言葉がなければ、すぐ後（3文字以内）の言葉 */
-    const w=(inside&&inside.b-inside.a>=2)?inside:(W.filter(w=>w.b<=q&&w.b-w.a>=2).pop()||inside||W.find(w=>w.a>=q&&w.a-q<=3&&w.b-w.a>=2)||null);
-    if(!hits.has(s))hits.set(s,[]);if(w)hits.get(s).push(w);
-  });
+    return `<div class="card"><small>${i+1}つ目（${mmss(m.t)}）</small><p>「${html}」</p></div>`}).join('');
   $('logText').textContent+='\n印の位置の決め方: '+(hows.join('、')||'なし')+'\nモデル: '+([...new Set(S.chunks.map(c=>c.model).filter(Boolean))].join('、')||'不明');
-  const draw=(T,W)=>{const z=[...new Map(W.map(w=>[w.a,w])).values()].sort((x,y)=>x.a-y.a);let h='',k=0;for(const w of z){if(w.a<k)continue;h+=esc(T.slice(k,w.a))+'<mark>'+esc(T.slice(w.a,w.b))+'</mark>';k=w.b}return h+esc(T.slice(k))};
-  const head=(S.marks.length?'分からないを押したのは '+S.marks.length+' 回'+(none?'（うち '+none+' 回は、押したあたりが文字になっていません）':''):'分からないは押されていません');
-  $('all').innerHTML='<p class="legend">'+esc(head)+'</p>'+(ss.length?ss.map(x=>`<p><time>${mmss(posToTime(B,x.from))}</time>${hits.has(x)?`<u class="hit">${draw(x.text,hits.get(x))}</u>`:esc(x.text)}</p>`).join(''):'<p style="color:var(--sub)">文字起こしはありません。</p>');
+  $('all').innerHTML=ss.length?ss.map(x=>`<p><time>${mmss(posToTime(B,x.from))}</time>${hits.has(x)?`<span class="hit">${esc(x.text)}</span>`:esc(x.text)}</p>`).join(''):'<p style="color:var(--sub)">文字起こしはありません。</p>';
 }
 /* 読み込み直したときは、録音中・送信待ちの音声は残っていない（音声はこの端末にも保存しないため） */
 S.chunks.forEach(c=>{if(c.st==='rec'||c.st==='wait'||c.st==='send'){c.st='err';c.err='ページを読み込み直したため、音声がなくなりました'}});
