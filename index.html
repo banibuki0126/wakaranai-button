@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>分からないボタン</title>
-<meta name="claude:search" content="診察中に分からないところで大きなボタンを押すと、終了後に録音の文字起こし（OpenAI）が表示され、押したところの一文と言葉に印がついているアプリ。オレンジの大きな丸いボタンが中心の、やさしい配色の画面。">
+<meta name="claude:search" content="診察中に分からないところで大きなボタンを押すと、終了後に録音の文字起こし（OpenAI）が表示され、押したところの一文に下線が引かれているアプリ。オレンジの大きな丸いボタンが中心の、やさしい配色の画面。">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="theme-color" content="#e8590c">
@@ -47,7 +47,8 @@ details.log pre{white-space:pre-wrap;word-break:break-all;font-size:12px;max-hei
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin:12px 0}
 .card small{color:var(--btn);font-weight:700}
 .card p{font-size:clamp(20px,3.4vw,25px);line-height:1.6;font-weight:700;margin:4px 0 0}
-mark{background:linear-gradient(transparent 45%,#ffb347 45%);color:inherit;padding:0 2px}
+u{text-decoration:underline;text-decoration-color:#e8590c;text-decoration-thickness:.18em;text-underline-offset:.22em}
+#all .hit{text-decoration:underline;text-decoration-color:#e8590c;text-decoration-thickness:.15em;text-underline-offset:.2em}
 h2{font:700 22px "Zen Maru Gothic",sans-serif;margin:28px 0 8px}
 #all{background:var(--card);border-radius:16px;padding:16px 18px;border:1px solid var(--line)}
 #all p{margin:4px 0}#all time{display:inline-block;min-width:3.6em;color:var(--sub);font-size:14px}
@@ -117,11 +118,11 @@ a{color:var(--teal)}
 <script>
 {
 const $=i=>document.getElementById(i);
-const KEY='wakaranai-ai-v1',CFG='wakaranai-ai-config'; // 記録と設定。ブラウザの音声認識の版（v5/ など）とは別の名前
+const KEY='wakaranai-ai-v2',CFG='wakaranai-ai-config'; // 記録は版ごとに別の名前（残した v6/ と混ざらないように）。設定（URL・合言葉）は v6/ と共通
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mmss=ms=>{const s=Math.max(0,Math.floor(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 const fresh=()=>({phase:'ready',t0:0,chunks:[],marks:[],log:[]});
-let S=fresh();try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.phase)S=s}catch(e){}
+let S=fresh();try{const s=JSON.parse(localStorage.getItem(KEY)||localStorage.getItem('wakaranai-ai-v1')||'null');if(s&&s.phase)S=s}catch(e){} // 初回だけ v6 の記録を引き継ぐ
 let C={url:'',pass:'',hint:''};try{Object.assign(C,JSON.parse(localStorage.getItem(CFG)||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const now=()=>Date.now()-S.t0;
@@ -184,7 +185,7 @@ async function pump(){
     const res=await fetch(C.url,{method:'POST',headers:{'x-app-passcode':C.pass},body:fd});
     const j=await res.json().catch(()=>({}));
     if(!res.ok)throw Object.assign(new Error(j.error||('HTTP '+res.status)),{fatal:res.status===401||res.status===413||res.status===400});
-    take(c,j);c.st='ok';blobs.delete(c.id);log('区切り',c.id,'文字になった',j.model||'','単語='+c.words.length,JSON.stringify(c.text.slice(-15)));
+    take(c,j);c.model=j.model||'';c.st='ok';blobs.delete(c.id);log('区切り',c.id,'文字になった',j.model||'','単語='+c.words.length,JSON.stringify(c.text.slice(-15)));
   }catch(e){
     c.tries++;log('区切り',c.id,'送信失敗',c.tries+'回目',e.message);
     if(!e.fatal&&c.tries<TRIES){c.st='wait';busy=false;save();setTimeout(pump,2000*c.tries);return}
@@ -198,6 +199,8 @@ function take(c,j){
   c.text=(j.segments&&j.segments.length?segs.map(s=>s.text.trim()).join(''):(j.text||'').trim());
   const inKept=w=>!j.segments||!j.segments.length||segs.some(s=>(w.start+w.end)/2>=s.start-0.05&&(w.start+w.end)/2<=s.end+0.05);
   c.words=(j.words||[]).filter(inKept).map(w=>({w:String(w.word).trim(),s:+w.start,e:+w.end}));
+  /* 区切り（segment）ごとの時刻と、文章の何文字目から何文字目か（whisper-1 のときだけ返る） */
+  let a=0;c.segs=(j.segments&&j.segments.length?segs:[]).map(x=>{const t=x.text.trim(),o={s:+x.start,e:+x.end,a,b:a+t.length};a+=t.length;return o});
 }
 
 /* ---- 画面 ---- */
@@ -254,38 +257,45 @@ function build(){
   for(const c of S.chunks){if(c.st!=='ok'||!c.text)continue;
     const off=G.length,T=c.text,P=[];let cur=0;
     for(const w of c.words||[]){const x=w.w.replace(/\s/g,'');if(!x)continue;const k=T.indexOf(x,cur);if(k<0||k-cur>12)continue;P.push({s:w.s,e:w.e,a:k,b:k+x.length});cur=k+x.length}
-    cs.push({c,off,len:T.length,P});G+=T}
+    cs.push({c,off,len:T.length,P,Q:c.segs||[]});G+=T}
   return {G,cs};
 }
-/* 時刻（診察開始からのミリ秒）→ 文章の何文字目か。単語の時刻がなければ、区切りの中で時間に比例すると見なす（目安） */
+/* 時刻（診察開始からのミリ秒）→ 文章の何文字目か。
+   1. 単語の時刻があれば（whisper-1）、その時刻に話していた単語の位置
+   2. 区切り（segment）の時刻だけあれば、その区切りの中で時間に比例すると見なす
+   3. どちらもなければ（gpt-transcribe など）、録音の区切り（15秒）の中で時間に比例すると見なす。話す速さは一定ではないので、隣の文にずれやすい（目安） */
 function timeToPos(B,t){
   const k=B.cs.filter(x=>x.c.t<=t).pop();if(!k)return null;
   if(t>k.c.t+k.c.dur+500){const raw=S.chunks.find(c=>c.t<=t&&t<=c.t+c.dur+500);if(raw&&raw!==k.c)return null} // 押したあたりの区切りが文字になっていない
   const r=(t-k.c.t)/1000;
-  if(k.P.length){const w=k.P.filter(p=>p.s<=r).pop()||k.P[0];return {g:k.off+w.b,exact:true}}
-  return {g:k.off+Math.round(k.len*Math.min(1,r/Math.max(1,k.c.dur/1000))),exact:false};
+  if(k.P.length){const w=k.P.filter(p=>p.s<=r).pop()||k.P[0];return {g:k.off+w.b,how:'単語'}}
+  if(k.Q.length){const q=k.Q.find(x=>x.s<=r&&r<=x.e)||k.Q.filter(x=>x.s<=r).pop()||k.Q[0];const f=Math.min(1,Math.max(0,(r-q.s)/Math.max(.1,q.e-q.s)));return {g:k.off+q.a+Math.max(1,Math.round((q.b-q.a)*f)),how:'区切り'}}
+  return {g:k.off+Math.max(1,Math.round(k.len*Math.min(1,r/Math.max(1,k.c.dur/1000)))),how:'比例'};
 }
 function posToTime(B,g){
   const k=B.cs.filter(x=>x.off<=g).pop();if(!k)return 0;const l=g-k.off;
   if(k.P.length){const w=k.P.filter(p=>p.a<=l).pop()||k.P[0];return k.c.t+w.s*1000}
+  if(k.Q.length){const q=k.Q.filter(x=>x.a<=l).pop()||k.Q[0];return k.c.t+q.s*1000}
   return k.c.t+k.c.dur*Math.min(1,l/Math.max(1,k.len));
 }
 /* 文の区切り方（前の版と同じ）：句点・疑問符・感嘆符のあと、文末の言い方（です・ます・ました・でした・ません・ください・ましょう・でしょう、
    後ろに「ね」「か」がつく形も）のあと。ただし直後が「が・けど・から・ので」など文が続く形のときは区切らない */
 const END=/(?:ました|でした|ません|ください|ましょう|でしょう|です|ます)(?:ね|か)?(?![がけかこのでとしにはもてな])/g;
-function sentences(G){
+/* 句読点が返ってこなかったときのため、句点などを1つも含まない区切り（segment）は、その終わりでも文を切る（whisper-1 のときだけ）。
+   ただし録音の区切り（15秒）の最後の segment は切らない：そこは時間で切っただけで、文は次の録音に続いていることが多いため */
+function sentences(G,B){
   const cut=new Set([G.length]);
+  for(const k of B.cs)k.Q.forEach((q,i)=>{if(i<k.Q.length-1&&!/[。？！?!]/.test(G.slice(k.off+q.a,k.off+q.b)))cut.add(k.off+q.b)});
   for(let i=0;i<G.length;i++)if(/[。？！?!]/.test(G[i]))cut.add(i+1);
   for(const m of G.matchAll(END)){const e=m.index+m[0].length;if(!/[。？！?!]/.test(G[e]||''))cut.add(e)}
   const out=[];let from=0;
   for(const c of [...cut].sort((a,b)=>a-b)){const raw=G.slice(from,c),lead=raw.length-raw.trimStart().length,text=raw.trim();if(text)out.push({text,from:from+lead,to:c});from=c}
   return out;
 }
-const words=T=>[...T.matchAll(/[^ぁ-ゖゝゞ、。，．,.!?！？「」『』（）()\s]+/g)].map(x=>({a:x.index,b:x.index+x[0].length}));
-const MAXLEN=120; // カードに出す文の上限の文字数（前の版と同じ仮の値）
+const MAXLEN=160; // カードに出す文の上限の文字数（仮の値）。句読点が返らず文が長すぎるときだけ、押した位置の前後で切る
 function drawResult(){
   $('logText').textContent=S.log.join('\n')+'\n'+navigator.userAgent+'\n録音形式: '+pickMime();
-  const B=build(),ss=sentences(B.G),hits=new Set();
+  const B=build(),ss=sentences(B.G,B),hits=new Set();const hows=[];
   const bad=S.chunks.filter(c=>c.st==='err'||c.st==='wait'||c.st==='send'||c.st==='rec');
   $('failNote').hidden=!bad.length;
   $('failNote').innerHTML=bad.length?esc(bad.length+' 区切り（'+bad.map(c=>mmss(c.t)).join('、')+' から）が文字になっていません。'+(bad.find(c=>c.err)?'理由：'+bad.find(c=>c.err).err:''))+(bad.some(c=>blobs.has(c.id))?' <button id="retry">もう一度送る</button>':''):'';
@@ -293,14 +303,14 @@ function drawResult(){
   $('marks').innerHTML=!S.marks.length?'<div class="card">印はついていません。</div>':S.marks.map((m,i)=>{
     const p=timeToPos(B,m.t-LAG),s=p&&(ss.find(x=>p.g>x.from&&p.g<=x.to)||ss.filter(x=>x.from<p.g).pop());
     if(!s)return `<div class="card"><small>${i+1}つ目（${mmss(m.t)}）</small><p style="font-weight:400;font-size:17px;color:var(--sub)">押したあたりは文字になっていません</p></div>`;
-    hits.add(s);const T=s.text,q=p.g-s.from,W=words(T),inside=W.find(w=>w.a<q&&q<=w.b);
-    /* 印の言葉：押した位置の言葉（2文字以上）→ その前の2文字以上の言葉 → 文の頭で前に言葉がなければ、すぐ後（3文字以内）の言葉 */
-    const w=(inside&&inside.b-inside.a>=2)?inside:(W.filter(w=>w.b<=q&&w.b-w.a>=2).pop()||inside||W.find(w=>w.a>=q&&w.a-q<=3&&w.b-w.a>=2)||null);
+    hits.add(s);const T=s.text,q=Math.min(T.length,Math.max(0,p.g-s.from));
+    /* 押したところの文を頭から終わりまで出し、文全体に下線を引く。長すぎる文だけ、押した位置の前後で切る */
     let a=0,b=T.length;
-    if(T.length>MAXLEN){const c=w?Math.floor((w.a+w.b)/2):q;a=Math.max(0,Math.min(c-MAXLEN/2,T.length-MAXLEN));b=Math.min(T.length,a+MAXLEN)}
-    let html=w?esc(T.slice(a,Math.max(a,w.a)))+'<mark>'+esc(T.slice(w.a,w.b))+'</mark>'+esc(T.slice(Math.min(b,w.b),b)):esc(T.slice(a,b));
-    html=(a>0?'…':'')+html+(b<T.length?'…':'');
+    if(T.length>MAXLEN){a=Math.max(0,Math.min(q-MAXLEN/2,T.length-MAXLEN));b=Math.min(T.length,a+MAXLEN)}
+    const html=(a>0?'…':'')+'<u>'+esc(T.slice(a,b))+'</u>'+(b<T.length?'…':'');
+    hows.push((i+1)+'つ目='+p.how);
     return `<div class="card"><small>${i+1}つ目（${mmss(m.t)}）</small><p>「${html}」</p></div>`}).join('');
+  $('logText').textContent+='\n印の位置の決め方: '+(hows.join('、')||'なし')+'\nモデル: '+([...new Set(S.chunks.map(c=>c.model).filter(Boolean))].join('、')||'不明');
   $('all').innerHTML=ss.length?ss.map(x=>`<p><time>${mmss(posToTime(B,x.from))}</time>${hits.has(x)?`<span class="hit">${esc(x.text)}</span>`:esc(x.text)}</p>`).join(''):'<p style="color:var(--sub)">文字起こしはありません。</p>';
 }
 /* 読み込み直したときは、録音中・送信待ちの音声は残っていない（音声はこの端末にも保存しないため） */

@@ -1,6 +1,6 @@
 # 分からないボタン
 
-診察中、分からないところで患者さんがボタンを押し、終了ボタンを押すと会話の文字起こしが表示され、押したところの一文と言葉に印がつく Web アプリです。
+診察中、分からないところで患者さんがボタンを押し、終了ボタンを押すと会話の文字起こしが表示され、押したところの一文に下線が引かれる Web アプリです。
 
 - 最新版は、録音を15秒ごとに区切って Supabase の関数（`supabase/functions/transcribe`）に送り、その関数が OpenAI で文字にして返します。OpenAI の API キーは関数のシークレットにだけ置き、このリポジトリやページには入れません。
 - 文字起こしの結果と設定（関数の URL・合言葉）はブラウザの中（localStorage）にだけ保存されます。音声は端末にも関数にも保存しません。
@@ -22,7 +22,8 @@
 
 ## 版
 
-- 最新版（OpenAI の文字起こし）：https://banibuki0126.github.io/wakaranai-button/
+- 最新版（OpenAI の文字起こし。押したところの文に下線）：https://banibuki0126.github.io/wakaranai-button/
+- v6（2026年12月22日、OpenAI の文字起こしで、言葉にマーカーを引く版）：https://banibuki0126.github.io/wakaranai-button/v6/
 - v5（2026年12月22日、ブラウザの音声認識の最後の版。設定なしで使える）：https://banibuki0126.github.io/wakaranai-button/v5/
 - v4（2026年12月22日、iPhone 対策の前の版）：https://banibuki0126.github.io/wakaranai-button/v4/
 - v3（2026年12月21日、2回目の改良前の版）：https://banibuki0126.github.io/wakaranai-button/v3/
